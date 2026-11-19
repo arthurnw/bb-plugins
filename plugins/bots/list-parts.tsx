@@ -227,24 +227,30 @@ export function TreeRow({ thread, depth, childrenOf, groupBot, context }: {
 }
 
 /** A collapsible group of root rows with paging. */
-export function Group<R>({ dropKey, title, actions, roots, renderRoot, limit, empty, collapsed, onToggle, onOpen, menuThread, onHeaderPointerDown, over, footer }: {
+export function Group<R>({ dropKey, title, actions, roots, renderRoot, limit, empty, collapsed, onToggle, onOpen, menuThread, active, onHeaderPointerDown, over, footer }: {
   dropKey: string; title: ReactNode; actions?: ReactNode; roots: readonly R[]; renderRoot: (root: R) => ReactNode;
   limit?: number; empty?: string; collapsed: boolean; onToggle: () => void;
   /** Set when the header opens something (an initiative bot's coordinator); a chevron then collapses the group. */
   onOpen?: () => void;
   /** Right-clicking the header opens this thread's menu (an initiative bot's coordinator, whose deletion deletes the bot). */
   menuThread?: PluginSidebarThread;
+  /** With `onOpen` and `menuThread`, the header is the coordinator's row for numbered shortcuts; true when it is the open thread. */
+  active?: boolean;
   onHeaderPointerDown?: (event: ReactPointerEvent) => void; over: string | null; footer?: ReactNode;
 }) {
   const [shown, setShown] = useState(limit ?? Infinity);
   const dropping = over === dropKey;
+  const headerStyle = { ...plainButton, flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, cursor: onHeaderPointerDown ? "grab" : "pointer" };
+  const label = <>{title}<span style={{ color: "var(--muted-foreground)", fontSize: 11 }}>{roots.length || ""}</span></>;
   const header = (
     <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px 2px" }} onPointerDown={onHeaderPointerDown}>
-      <button type="button" {...(onOpen ? {} : { "aria-expanded": !collapsed })} onClick={onOpen ?? onToggle}
-        style={{ ...plainButton, flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, cursor: onHeaderPointerDown ? "grab" : "pointer" }}>
-        {title}
-        <span style={{ color: "var(--muted-foreground)", fontSize: 11 }}>{roots.length || ""}</span>
-      </button>
+      {onOpen && menuThread ? (
+        <a href={menuThread.href} draggable={false} data-sidebar-thread-shortcut-target="" data-sidebar-thread-id={menuThread.id} aria-current={active ? "page" : undefined}
+          onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); onOpen(); }}
+          style={{ ...headerStyle, color: "inherit", textDecoration: "none" }}>{label}</a>
+      ) : (
+        <button type="button" {...(onOpen ? {} : { "aria-expanded": !collapsed })} onClick={onOpen ?? onToggle} style={headerStyle}>{label}</button>
+      )}
       <span onPointerDown={(e) => e.stopPropagation()} style={{ display: "inline-flex", gap: 2 }}>
         {actions}
         {onOpen && <button type="button" aria-expanded={!collapsed} aria-label={collapsed ? "Expand" : "Collapse"} onClick={onToggle} style={chevron}>{collapsed ? "▸" : "▾"}</button>}
