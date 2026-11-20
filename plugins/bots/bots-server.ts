@@ -1,5 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { cliCommand, defineCli, defineRpcContract, PluginCliError, type BbPluginApi, type NewThreadRequest } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { BotStore, BotStoreError, MIGRATIONS, type SqlDb } from "./bot-store.ts";
@@ -8,6 +8,7 @@ import {
   TRUSTED_ORIGIN_PLUGINS, botDraft, NAME_MAX, oneLine, withBotMention, withoutBotMentions, type Bot,
 } from "@arthurnw/bb-shared/bots";
 import { botsRpcContract, initiativeDraftSchema } from "@arthurnw/bb-shared/bots/schema";
+import { findSpawnableBot, workerSpawnArgs } from "./bot-spawn.ts";
 import { GUARD_FILE, GUARD_SCRIPT, guardSettings } from "./guard-script.ts";
 import { codexCoordinatorBlock, COORDINATOR_SKILL, coordinatorInstructions, coordinatorKickoff, nameFromBrief, roleOf, workerInstructions, WORKSPACE_PROVIDER, workspaceDirName, type ThreadRole } from "./initiative.ts";
 
@@ -242,6 +243,48 @@ export function registerBots(bb: BbPluginApi) {
         summary: "Print the ~/.claude/settings.json entry for the Claude Code hook that stops coordinators editing outside their workspace",
         async run() {
           return { exitCode: 0, stdout: `${JSON.stringify(guardSettings(guardPath), null, 2)}\n` };
+        },
+      }),
+      spawn: cliCommand({
+        summary: "Start a worker thread of an initiative bot; prints the new thread id",
+        description: "The thread is bound to the bot (worker instructions and model apply) and parented to its coordinator unless --parent or --parent-self says otherwise. It gets a new worktree unless --environment names one.",
+        options: {
+          bot: { type: "string", required: true, description: "Initiative bot name (case-insensitive) or id" },
+          project: { type: "string", description: "Project id; defaults to the bot's project, then the calling thread's project" },
+          prompt: { type: "string", stdin: true, description: "Initial prompt (required unless --prompt-file is given)" },
+          "prompt-file": { type: "string", description: "Read the prompt from this file (relative to the working directory)" },
+          title: { type: "string", description: "Thread title" },
+          environment: { type: "string", description: "Existing environment id to reuse instead of a new worktree" },
+          "base-branch": { type: "string", description: "Base branch for the new worktree; defaults to the project's default branch" },
+          parent: { type: "string", description: "Parent thread id; defaults to the bot's coordinator" },
+          "parent-self": { type: "boolean", description: "Parent the thread to the calling thread (BB_THREAD_ID)" },
+          visibility: { type: "enum", values: ["visible", "hidden"], description: "hidden keeps the thread out of the sidebar organization" },
+          json: { type: "boolean", description: "Print {threadId, botId, projectId} as JSON" },
+        },
+        constraints: [
+          { kind: "exactly-one", options: ["prompt", "prompt-file"] },
+          { kind: "at-most-one", options: ["parent", "parent-self"] },
+          { kind: "at-most-one", options: ["environment", "base-branch"] },
+        ],
+        async run({ options }, ctx) {
+          const found = findSpawnableBot(store.list(), options.bot);
+          if (!found.ok) throw new PluginCliError(found.message, { code: "bot_not_found" });
+          const projectId = options.project ?? found.bot.projectId ?? ctx.projectId;
+          if (!projectId) throw new PluginCliError("Pass --project.", { code: "missing_project" });
+          if (options["parent-self"] && !ctx.threadId) throw new PluginCliError("--parent-self needs BB_THREAD_ID; run it from a bb thread.", { code: "missing_thread" });
+          let prompt = options.prompt;
+          if (options["prompt-file"] !== undefined) {
+            if (options["prompt-file"] === "-") throw new PluginCliError("Read stdin with --prompt-stdin.", { code: "invalid_prompt_file" });
+            try { prompt = await readFile(resolve(ctx.cwd ?? ".", options["prompt-file"]), "utf8"); }
+            catch (error) { throw new PluginCliError(`Could not read ${options["prompt-file"]}: ${error instanceof Error ? error.message : String(error)}`, { code: "invalid_prompt_file" }); }
+          }
+          if (!prompt?.trim()) throw new PluginCliError("The prompt is empty.", { code: "empty_prompt" });
+          const thread = await bb.sdk.threads.spawn(workerSpawnArgs(found.bot, {
+            projectId, prompt, title: options.title, environmentId: options.environment, baseBranch: options["base-branch"],
+            parentThreadId: options["parent-self"] ? ctx.threadId : options.parent, hidden: options.visibility === "hidden",
+          }));
+          const stdout = options.json ? `${JSON.stringify({ threadId: thread.id, botId: found.bot.id, projectId })}\n` : `${thread.id}\n`;
+          return { exitCode: 0, stdout };
         },
       }),
       list: cliCommand({

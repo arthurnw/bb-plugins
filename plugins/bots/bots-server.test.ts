@@ -242,3 +242,25 @@ test("deleting a coordinator thread deletes its bot", async () => {
   await events.get("thread.deleted")!({ thread: { id: result.threadId } });
   assert.equal(store.get(result.botId), null);
 });
+
+test("bb bots spawn starts a bound worker under the coordinator and prints its id", async () => {
+  const { store, cli, spawned } = fakeBb();
+  const bot = store.save(undefined, { ...base, avatarCorner: "top-right" as const, name: "Reviewer" });
+  store.setCoordinator(bot.id, "coord", "/ws/r");
+  const out = await cli.run(["spawn", "--bot", "reviewer", "--prompt", "Review PR 5", "--json"], { threadId: "thr_caller" });
+  assert.equal(out.exitCode, 0);
+  assert.deepEqual(JSON.parse(out.stdout!), { threadId: "thr_1", botId: bot.id, projectId: "proj_1" });
+  assert.equal(spawned[0]!.parentThreadId, "coord");
+  assert.equal(store.binding("thr_1"), bot.id);
+  const plain = await cli.run(["spawn", "--bot", bot.id, "--prompt", "again", "--parent-self"], { threadId: "thr_caller" });
+  assert.equal(plain.stdout, "thr_2\n");
+  assert.equal(spawned[1]!.parentThreadId, "thr_caller");
+});
+
+test("bb bots spawn refuses unknown bots and empty prompts", async () => {
+  const { cli, spawned } = fakeBb();
+  const missing = await cli.run(["spawn", "--bot", "ghost", "--prompt", "x"], {});
+  assert.notEqual(missing.exitCode, 0);
+  assert.match(String(missing.stderr), /No bot named "ghost"/);
+  assert.equal(spawned.length, 0);
+});

@@ -49,6 +49,13 @@ Manage bots in Settings → Bots.
 - `bb bots done <threadId> [--undo]`: mark a worker finished.
 - `bb bots rename "<name>" [--thread <id>]`: rename the bot a coordinator
   thread runs (defaults to the calling thread).
+- `bb bots spawn --bot <name or id> (--prompt <text> | --prompt-file <path> | --prompt-stdin) [--project <id>] [--title <t>] [--environment <id> | --base-branch <branch>] [--parent <id> | --parent-self] [--visibility hidden] [--json]`:
+  start a worker thread of an initiative bot and print its id (`--json`:
+  `{threadId, botId, projectId}`). The bot is matched by id or
+  case-insensitive name. The thread gets the bot's worker instructions and
+  worker model, runs in a new worktree unless `--environment` names one, and
+  is parented to the coordinator unless `--parent` or `--parent-self` says
+  otherwise. Saved starters (bots without a coordinator) are refused.
 - `bb bots list`: initiative bots with their coordinator and workspace.
 - `bb bots hook`: the `~/.claude/settings.json` entry for the Claude Code guard.
 
