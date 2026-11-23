@@ -74,7 +74,7 @@ function FeedRow({ thread, bot, sort, active, showRowMetadata, actionTarget, onO
           {pinned
             ? bot && <span style={{ display: "block", fontSize: 12, color: "var(--muted-foreground)" }}>{bot.name}</span>
             : <span style={{ display: "block", fontSize: 12, color: "var(--muted-foreground)" }}>{bot ? `${bot.name} · ${ago(at)}` : ago(at)}</span>}
-          {showRowMetadata && <span style={{ display: "block", fontSize: 12, color: "var(--muted-foreground)", overflow: "hidden" }}><ThreadRowMetadata thread={thread} /></span>}
+          {showRowMetadata && <span style={{ display: "flex", fontSize: 12, color: "var(--muted-foreground)", minWidth: 0, overflow: "hidden" }}><ThreadRowMetadata thread={thread} /></span>}
         </span>
         <span style={{ flex: "none", marginTop: 2 }}><ThreadStatusGlyph indicator={thread.indicator} size="compact" /></span>
       </a>

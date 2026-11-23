@@ -200,7 +200,7 @@ export function ThreadRow({ thread, depth, childCount, renderChildren, groupBot 
               )}
             </span>
             {context.preferences.showRowMetadata && (
-              <span style={{ fontSize: 12, color: "var(--muted-foreground)", minWidth: 0, overflow: "hidden" }}><ThreadRowMetadata thread={thread} /></span>
+              <span style={{ display: "flex", fontSize: 12, color: "var(--muted-foreground)", minWidth: 0, overflow: "hidden" }}><ThreadRowMetadata thread={thread} /></span>
             )}
           </span>
           {childCount > 0 && (
@@ -227,7 +227,7 @@ export function TreeRow({ thread, depth, childrenOf, groupBot, context }: {
 }
 
 /** A collapsible group of root rows with paging. */
-export function Group<R>({ dropKey, title, actions, roots, renderRoot, limit, empty, collapsed, onToggle, onOpen, menuThread, active, onHeaderPointerDown, over, footer }: {
+export function Group<R>({ dropKey, title, actions, roots, renderRoot, limit, empty, collapsed, onToggle, onOpen, menuThread, active, showMetadata, onHeaderPointerDown, over, footer }: {
   dropKey: string; title: ReactNode; actions?: ReactNode; roots: readonly R[]; renderRoot: (root: R) => ReactNode;
   limit?: number; empty?: string; collapsed: boolean; onToggle: () => void;
   /** Set when the header opens something (an initiative bot's coordinator); a chevron then collapses the group. */
@@ -236,6 +236,8 @@ export function Group<R>({ dropKey, title, actions, roots, renderRoot, limit, em
   menuThread?: PluginSidebarThread;
   /** With `onOpen` and `menuThread`, the header is the coordinator's row for numbered shortcuts; true when it is the open thread. */
   active?: boolean;
+  /** Draws other plugins' row metadata (the pull request badge) under the coordinator header's title. */
+  showMetadata?: boolean;
   onHeaderPointerDown?: (event: ReactPointerEvent) => void; over: string | null; footer?: ReactNode;
 }) {
   const [shown, setShown] = useState(limit ?? Infinity);
@@ -247,7 +249,12 @@ export function Group<R>({ dropKey, title, actions, roots, renderRoot, limit, em
       {onOpen && menuThread ? (
         <a href={menuThread.href} draggable={false} data-sidebar-thread-shortcut-target="" data-sidebar-thread-id={menuThread.id} aria-current={active ? "page" : undefined}
           onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); onOpen(); }}
-          style={{ ...headerStyle, color: "inherit", textDecoration: "none" }}>{label}</a>
+          style={{ ...headerStyle, color: "inherit", textDecoration: "none", ...(showMetadata ? { flexDirection: "column", alignItems: "stretch", gap: 0 } : {}) }}>
+          {showMetadata ? <>
+            <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>{label}</span>
+            <span style={{ display: "flex", fontSize: 12, fontWeight: 400, color: "var(--muted-foreground)", minWidth: 0, overflow: "hidden" }}><ThreadRowMetadata thread={menuThread} /></span>
+          </> : label}
+        </a>
       ) : (
         <button type="button" {...(onOpen ? {} : { "aria-expanded": !collapsed })} onClick={onOpen ?? onToggle} style={headerStyle}>{label}</button>
       )}

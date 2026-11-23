@@ -210,7 +210,7 @@ export function BotThreadList({ activeThreadId, activeProjectId, onNavigate }: {
           const coordinator = bot.coordinatorThreadId!;
           const title = <><BotAvatar bot={bot} size={16} state={botStates.get(bot.id)} track /><span style={{ ...groupTitle, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bot.name}</span></>;
           return (
-            <ThreadGroup key={key} {...groupProps(key)} groupBot={bot.id} threads={placed.get(key) ?? []} onHeaderPointerDown={headerDrag} done={bot.doneThreads} depth={1} menuThread={sidebar.threads.find((thread) => thread.id === coordinator)} active={activeThreadId === coordinator}
+            <ThreadGroup key={key} {...groupProps(key)} groupBot={bot.id} threads={placed.get(key) ?? []} onHeaderPointerDown={headerDrag} done={bot.doneThreads} depth={1} menuThread={sidebar.threads.find((thread) => thread.id === coordinator)} active={activeThreadId === coordinator} showMetadata={preferences.showRowMetadata}
               title={title} onOpen={() => { if (!dragState.suppressClick.current) { navigate.toThread(coordinator); onNavigate?.(); } else dragState.suppressClick.current = false; }}
               empty="No workers yet." />
           );

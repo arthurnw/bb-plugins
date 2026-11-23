@@ -1,6 +1,6 @@
 // The All mode's Organize menu and each group's menu. Every option writes the
 // built-in thread list's preferences, the same ones its own menus write.
-import { experimental_Icon as Icon, experimental_useExperiment as useExperiment, type PluginSidebarSection } from "@get-bb/plugin-sdk/app";
+import { experimental_Icon as Icon, type PluginSidebarSection } from "@get-bb/plugin-sdk/app";
 import { useState } from "react";
 import { groupsByEnvironment, pickSort, shownDirection, SORT_FIELDS, toggleEnvironmentGrouping, toggleLifecycle } from "./all-model";
 import { SectionDelete, SectionRename } from "./list-parts";
@@ -19,7 +19,6 @@ const writeAll = (set: SetPref, values: Partial<ThreadListPrefs>) => {
 };
 
 export function OrganizeMenu({ prefs, set }: { prefs: ThreadListPrefs; set: SetPref }) {
-  const metadataExperiment = useExperiment("threadRowMetadata");
   const byEnvironment = groupsByEnvironment(prefs);
   const direction = shownDirection(prefs.chronologicalSort, prefs.sortDirection);
   const currentSort = prefs.chronologicalSort === "none" ? "updated" : prefs.chronologicalSort;
@@ -39,7 +38,7 @@ export function OrganizeMenu({ prefs, set }: { prefs: ThreadListPrefs; set: SetP
           <MenuSeparator />
           <MenuLabel>Rows</MenuLabel>
           <MenuCheck checked={prefs.showProviderIcons} onToggle={() => set("showProviderIcons", !prefs.showProviderIcons)}>Provider icons</MenuCheck>
-          {metadataExperiment && <MenuCheck checked={prefs.showRowMetadata} onToggle={() => set("showRowMetadata", !prefs.showRowMetadata)}>Metadata</MenuCheck>}
+          <MenuCheck checked={prefs.showRowMetadata} onToggle={() => set("showRowMetadata", !prefs.showRowMetadata)}>Metadata</MenuCheck>
         </SubMenu>
         <SubMenu label="Sort by" icon="ArrowUpDown">
           {SORT_FIELDS.map((field) => (

@@ -16,3 +16,16 @@ test("missing keys and a non-object read as defaults", () => {
   assert.equal(parsePrefs({ environmentGrouping: true }).environmentGrouping, true);
   assert.deepEqual(parsePrefs({ threadLifecycles: [] }).threadLifecycles, ["active"]);
 });
+
+test("bb 0.50.1's listPreferences output parses without falling back", () => {
+  const prefs = parsePrefs({
+    showProviderIcons: true, showRowMetadata: true, showEmptyProjects: true, threadLifecycles: ["active"], organizationMode: "chronological",
+    environmentGrouping: true, groupByReadStatus: false, chronologicalSort: "updated", sortDirection: "descending",
+    sectionOrder: ["pinned", "projects", "threads"], manualSectionOrder: ["pinned", "section:sec_1", "threads"], machineSectionOrder: ["pinned", "machines", "threads"],
+    hiddenGroups: ["project:proj_1"], rowActions: ["bb--core/read", "bb--core/archive"], collapsedSections: [], collapsedProjects: [],
+    collapsedThreads: ["thr_1"], collapsedEnvironments: [], collapsedThreadSections: [], collapsedMachines: [],
+  });
+  assert.equal(prefs.showRowMetadata, true);
+  assert.equal(prefs.sortDirection, "descending");
+  assert.deepEqual(prefs.rowActions, ["bb--core/read", "bb--core/archive"]);
+});
