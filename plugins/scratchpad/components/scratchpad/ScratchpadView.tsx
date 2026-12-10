@@ -211,7 +211,10 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       const next = await rpc.call("updateDecision", {
         threadId,
         blockId,
-        ...patch,
+        ...(patch.weights !== undefined ? { weights: patch.weights } : {}),
+        ...(patch.selectedOptionId !== undefined
+          ? { selectedOptionId: patch.selectedOptionId }
+          : {}),
       });
       setDoc(next);
     } catch (error) {
@@ -245,9 +248,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       const next = await rpc.call("addAnnotation", {
         threadId,
         blockId,
-        anchor,
         body,
-        images,
+        ...(anchor !== undefined ? { anchor } : {}),
+        ...(images && images.length > 0 ? { images } : {}),
       });
       setDoc(next);
       if (annotationMode === "sidebar") {

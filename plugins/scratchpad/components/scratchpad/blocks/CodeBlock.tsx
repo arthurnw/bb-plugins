@@ -51,8 +51,8 @@ export function CodeBlock({
       .call("loadSnippet", {
         threadId,
         path: block.path,
-        from: block.from,
-        to: block.to,
+        ...(block.from !== undefined ? { from: block.from } : {}),
+        ...(block.to !== undefined ? { to: block.to } : {}),
       })
       .then((res) => {
         if (!cancelled) setLoaded({ content: res.content, path: res.path });
