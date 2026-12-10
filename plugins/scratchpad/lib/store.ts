@@ -459,6 +459,7 @@ export class ScratchpadStore {
     if (!existing) throw new Error("Scratchpad not found for thread");
 
     let found = false;
+    let summary = "";
     const blocks = existing.blocks.map((block) => {
       if (block.id !== blockId || block.type !== "decision") return block;
       found = true;
@@ -473,6 +474,23 @@ export class ScratchpadStore {
       if (patch.selectedOptionId !== undefined) {
         nextBlock.selectedOptionId = patch.selectedOptionId;
       }
+
+      const parts: string[] = [];
+      if (patch.selectedOptionId !== undefined) {
+        if (patch.selectedOptionId === null) {
+          parts.push("Cleared selected option");
+        } else {
+          const picked = block.options.find(
+            (o) => o.id === patch.selectedOptionId,
+          );
+          parts.push(`Selected option: ${picked?.name ?? patch.selectedOptionId}`);
+        }
+      }
+      if (patch.weights) {
+        const wStr = criteria.map((c) => `${c.label}=${c.weight}`).join(", ");
+        parts.push(`Updated weights (${wStr})`);
+      }
+      summary = parts.join("; ") || "Updated decision";
       return nextBlock;
     });
 
@@ -480,9 +498,19 @@ export class ScratchpadStore {
       throw new Error(`Decision block "${blockId}" not found`);
     }
 
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `decision (${blockId})`,
+        summary,
+      },
+      `decision (${blockId})`,
+    );
+
     return this.save({
       ...existing,
       blocks,
+      pendingEdits,
       revision: existing.revision + 1,
       updatedAt: new Date().toISOString(),
       userMutatedSinceAgentRead: true,
@@ -498,12 +526,14 @@ export class ScratchpadStore {
     if (!existing) throw new Error("Scratchpad not found for thread");
 
     let found = false;
+    let mergedState: Record<string, unknown> = {};
     const blocks = existing.blocks.map((block) => {
       if (block.id !== blockId || block.type !== "html") return block;
       found = true;
+      mergedState = { ...(block.state ?? {}), ...state };
       return {
         ...block,
-        state: { ...(block.state ?? {}), ...state },
+        state: mergedState,
       };
     });
 
@@ -511,9 +541,19 @@ export class ScratchpadStore {
       throw new Error(`HTML block "${blockId}" not found`);
     }
 
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `html (${blockId})`,
+        summary: `Updated widget state: ${JSON.stringify(mergedState).slice(0, 300)}`,
+      },
+      `html (${blockId})`,
+    );
+
     return this.save({
       ...existing,
       blocks,
+      pendingEdits,
       revision: existing.revision + 1,
       updatedAt: new Date().toISOString(),
       userMutatedSinceAgentRead: true,

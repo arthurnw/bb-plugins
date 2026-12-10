@@ -156,9 +156,11 @@ describe("ScratchpadStore", () => {
       assert.equal(block.criteria[0].weight, 9);
       assert.equal(block.selectedOptionId, "sqlite");
     }
+    assert.equal(updated.pendingEdits.length, 1);
 
     const chatText = formatAnnotationsForChat(updated, true);
     assert.ok(chatText.includes("Selected option: SQLite"));
+    assert.ok(chatText.includes("Ops simplicity=9"));
   });
 
   it("tracks pending manual edits and clears them after send or agent read", () => {

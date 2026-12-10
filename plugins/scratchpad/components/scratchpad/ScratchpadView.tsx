@@ -369,6 +369,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           : {}),
       });
       setDoc(next);
+      void maybeAutoNotifyEdit(next);
     } catch (error) {
       showErrorToast({ error, fallbackMessage: "Could not update decision" });
     }
@@ -385,6 +386,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         state,
       });
       setDoc(next);
+      void maybeAutoNotifyEdit(next);
     } catch (error) {
       showErrorToast({ error, fallbackMessage: "Could not save widget state" });
     }
