@@ -1,4 +1,6 @@
-import type { ScratchpadBlock } from "@/lib/schema";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import type { AnnotationAnchor, ScratchpadBlock } from "@/lib/schema";
 
 type MetricsBlockData = Extract<ScratchpadBlock, { type: "metrics" }>;
 
@@ -39,17 +41,43 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-export function MetricsBlock({ block }: { block: MetricsBlockData }) {
+export function MetricsBlock({
+  block,
+  onAnnotate,
+}: {
+  block: MetricsBlockData;
+  onAnnotate?: (anchor: AnnotationAnchor) => void;
+}) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {block.items.map((item, idx) => (
           <div
             key={item.id ?? `${item.label}-${idx}`}
-            className="rounded-md border border-border/60 bg-background/60 p-2.5"
+            className="group/metric relative rounded-md border border-border/60 bg-background/60 p-2.5"
           >
-            <div className="truncate text-[11px] font-medium text-muted-foreground">
-              {item.label}
+            <div className="flex items-center justify-between gap-1">
+              <div className="truncate text-[11px] font-medium text-muted-foreground">
+                {item.label}
+              </div>
+              {onAnnotate && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/metric:opacity-100"
+                  aria-label={`Note on ${item.label}`}
+                  onClick={() =>
+                    onAnnotate({
+                      kind: "item",
+                      itemId: item.id ?? item.label,
+                      label: `${item.label}: ${item.value}${item.unit ? ` ${item.unit}` : ""}`,
+                    })
+                  }
+                >
+                  <Icon name="MessageSquarePlus" className="size-3" />
+                </Button>
+              )}
             </div>
             <div className="mt-1 flex items-baseline justify-between gap-2">
               <div

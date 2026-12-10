@@ -162,6 +162,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     blockId: string,
     body: string,
     anchor?: AnnotationAnchor,
+    images?: string[],
   ) {
     try {
       const next = await rpc.call("addAnnotation", {
@@ -169,6 +170,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         blockId,
         anchor,
         body,
+        images,
       });
       setDoc(next);
     } catch (error) {
@@ -303,16 +305,24 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       composing?.blockId === block.id ? composing.anchor : null;
     const flushBody =
       block.type === "code" || block.type === "diff" || block.type === "html";
+    const hasInternalNoteButton =
+      variant === "compact" &&
+      (block.type === "code" ||
+        block.type === "diff" ||
+        block.type === "diagram" ||
+        block.type === "chart");
 
     return (
       <BlockShell
         key={block.id}
+        threadId={threadId}
         block={block}
         annotations={blockNotes}
         showResolved={showResolved}
         composingAnchor={composingAnchor}
         flushBody={flushBody}
         variant={variant}
+        hasInternalNoteButton={hasInternalNoteButton}
         onStartAnnotate={(anchor) =>
           setComposing({
             blockId: block.id,
@@ -320,8 +330,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           })
         }
         onCancelAnnotate={() => setComposing(null)}
-        onSubmitAnnotate={(body, anchor) =>
-          handleAddAnnotation(block.id, body, anchor)
+        onSubmitAnnotate={(body, anchor, images) =>
+          handleAddAnnotation(block.id, body, anchor, images)
         }
         onResolveAnnotation={(id, resolved) =>
           void handleResolveAnnotation(id, resolved)
@@ -337,6 +347,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
           onProposeToChat: (text) => handleInsertToComposer(text),
           onAnnotate: (anchor) => setComposing({ blockId: block.id, anchor }),
+          onAnnotateBlock: hasInternalNoteButton
+            ? () => setComposing({ blockId: block.id, anchor: { kind: "block" } })
+            : undefined,
         })}
       </BlockShell>
     );
@@ -451,14 +464,16 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 Canvas notes
               </div>
               <AnnotationThread
+                threadId={threadId}
+                scopeLabel="Canvas"
                 annotations={canvasAnnotations}
                 showResolved={showResolved}
                 composingAnchor={
                   composing?.blockId === "__canvas__" ? composing.anchor : null
                 }
                 onCancelCompose={() => setComposing(null)}
-                onSubmitCompose={(body, anchor) =>
-                  handleAddAnnotation("__canvas__", body, anchor)
+                onSubmitCompose={(body, anchor, images) =>
+                  handleAddAnnotation("__canvas__", body, anchor, images)
                 }
                 onResolve={(id, resolved) =>
                   void handleResolveAnnotation(id, resolved)
@@ -480,6 +495,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 Notes from removed blocks
               </div>
               <AnnotationThread
+                threadId={threadId}
+                scopeLabel="Removed block"
                 annotations={orphanedAnnotations}
                 showResolved={showResolved}
                 onResolve={(id, resolved) =>
@@ -500,6 +517,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 Notes from removed blocks
               </div>
               <AnnotationThread
+                threadId={threadId}
+                scopeLabel="Removed block"
                 annotations={orphanedAnnotations}
                 showResolved={showResolved}
                 onResolve={(id, resolved) =>
@@ -528,6 +547,7 @@ function renderBlockBody(
     onUpdateHtmlState: (state: Record<string, unknown>) => void;
     onProposeToChat: (text: string) => void;
     onAnnotate: (anchor: AnnotationAnchor) => void;
+    onAnnotateBlock?: () => void;
   },
 ) {
   switch (block.type) {
@@ -544,7 +564,9 @@ function renderBlockBody(
         />
       );
     case "metrics":
-      return <MetricsBlock block={block} />;
+      return (
+        <MetricsBlock block={block} onAnnotate={handlers.onAnnotate} />
+      );
     case "table":
       return <TableBlock block={block} onAnnotate={handlers.onAnnotate} />;
     case "decision":
@@ -564,11 +586,20 @@ function renderBlockBody(
         />
       );
     case "diff":
-      return <DiffBlock block={block} />;
+      return (
+        <DiffBlock block={block} onAnnotateBlock={handlers.onAnnotateBlock} />
+      );
     case "chart":
-      return <ChartBlock block={block} />;
+      return (
+        <ChartBlock block={block} onAnnotateBlock={handlers.onAnnotateBlock} />
+      );
     case "diagram":
-      return <DiagramBlock block={block} />;
+      return (
+        <DiagramBlock
+          block={block}
+          onAnnotateBlock={handlers.onAnnotateBlock}
+        />
+      );
     case "image":
       return (
         <ImageBlock

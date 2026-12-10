@@ -52,7 +52,11 @@ export function formatAnnotationsForChat(
       const target = blockLabel(blocksById.get(note.blockId), note.blockId);
       const anchor = formatAnchorLabel(note.anchor);
       const prefix = anchor ? `[${target} — ${anchor}]` : `[${target}]`;
-      lines.push(`- ${prefix} ${note.body}`);
+      const imgSuffix =
+        note.images && note.images.length > 0
+          ? ` (${note.images.length} screenshot${note.images.length === 1 ? "" : "s"}: ${note.images.join(", ")})`
+          : "";
+      lines.push(`- ${prefix} ${note.body}${imgSuffix}`);
     }
   }
 
@@ -121,8 +125,12 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
     for (const a of unresolved) {
       const target = blockLabel(blocksById.get(a.blockId), a.blockId);
       const anchor = formatAnchorLabel(a.anchor);
+      const imgSuffix =
+        a.images && a.images.length > 0
+          ? ` [screenshots: ${a.images.join(", ")}]`
+          : "";
       out.push(
-        `- (${a.id}) [${target}${anchor ? ` — ${anchor}` : ""}] (${a.author}): ${a.body}`,
+        `- (${a.id}) [${target}${anchor ? ` — ${anchor}` : ""}] (${a.author}): ${a.body}${imgSuffix}`,
       );
     }
   }

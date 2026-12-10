@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import type { ScratchpadBlock } from "@/lib/schema";
 
 type ChartBlockData = Extract<ScratchpadBlock, { type: "chart" }>;
@@ -21,7 +22,13 @@ function toNum(v: string | number | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function ChartBlock({ block }: { block: ChartBlockData }) {
+export function ChartBlock({
+  block,
+  onAnnotateBlock,
+}: {
+  block: ChartBlockData;
+  onAnnotateBlock?: () => void;
+}) {
   const [showTable, setShowTable] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -52,15 +59,29 @@ export function ChartBlock({ block }: { block: ChartBlockData }) {
             </span>
           ))}
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-6 px-2 text-[11px]"
-          onClick={() => setShowTable((v) => !v)}
-        >
-          {showTable ? "Chart" : "Data"}
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-[11px]"
+            onClick={() => setShowTable((v) => !v)}
+          >
+            {showTable ? "Chart" : "Data"}
+          </Button>
+          {onAnnotateBlock && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={onAnnotateBlock}
+            >
+              <Icon name="MessageSquarePlus" className="size-3" />
+              Note
+            </Button>
+          )}
+        </div>
       </div>
 
       {showTable ? (

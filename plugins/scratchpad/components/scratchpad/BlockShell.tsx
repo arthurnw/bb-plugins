@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { blockLabel } from "@/lib/format";
 import type {
   AnnotationAnchor,
   ScratchpadAnnotation,
@@ -9,22 +10,30 @@ import type {
 import { AnnotationThread } from "./AnnotationThread";
 
 interface BlockShellProps {
+  threadId: string;
   block: ScratchpadBlock;
   annotations: ScratchpadAnnotation[];
   showResolved: boolean;
   composingAnchor: AnnotationAnchor | null;
   onStartAnnotate: (anchor?: AnnotationAnchor) => void;
   onCancelAnnotate: () => void;
-  onSubmitAnnotate: (body: string, anchor?: AnnotationAnchor) => Promise<void>;
+  onSubmitAnnotate: (
+    body: string,
+    anchor?: AnnotationAnchor,
+    images?: string[],
+  ) => Promise<void>;
   onResolveAnnotation: (annotationId: string, resolved: boolean) => void;
   onDeleteAnnotation: (annotationId: string) => void;
   headerActions?: ReactNode;
   flushBody?: boolean;
   variant?: "card" | "compact";
+  /** True when the block renders its own Note button in its internal toolbar */
+  hasInternalNoteButton?: boolean;
   children: ReactNode;
 }
 
 export function BlockShell({
+  threadId,
   block,
   annotations,
   showResolved,
@@ -37,17 +46,21 @@ export function BlockShell({
   headerActions,
   flushBody = false,
   variant = "card",
+  hasInternalNoteButton = false,
   children,
 }: BlockShellProps) {
   const unresolvedCount = annotations.filter((a) => !a.resolved).length;
+  const scopeLabel = blockLabel(block, block.id);
 
   if (variant === "compact") {
+    const showTopRow = Boolean(block.title || unresolvedCount > 0 || headerActions);
+
     return (
       <section
         data-scratchpad-block={block.id}
         className="group/block relative rounded-md"
       >
-        {(block.title || unresolvedCount > 0 || headerActions) && (
+        {showTopRow && (
           <div className="mb-1 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               {block.title && (
@@ -64,34 +77,20 @@ export function BlockShell({
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {headerActions}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/block:opacity-100"
-                aria-label="Add note to this block"
-                onClick={() => onStartAnnotate({ kind: "block" })}
-              >
-                <Icon name="MessageSquarePlus" className="size-3" />
-                <span>Note</span>
-              </Button>
+              {!hasInternalNoteButton && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground opacity-60 transition-opacity hover:text-foreground group-hover/block:opacity-100"
+                  aria-label="Add note to this block"
+                  onClick={() => onStartAnnotate({ kind: "block" })}
+                >
+                  <Icon name="MessageSquarePlus" className="size-3" />
+                  <span>Note</span>
+                </Button>
+              )}
             </div>
-          </div>
-        )}
-
-        {!block.title && unresolvedCount === 0 && !headerActions && (
-          <div className="pointer-events-none absolute top-1 right-1 z-10 opacity-0 transition-opacity group-hover/block:opacity-100">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="pointer-events-auto h-5 gap-1 px-1.5 text-[10px] shadow-xs"
-              aria-label="Add note to this block"
-              onClick={() => onStartAnnotate({ kind: "block" })}
-            >
-              <Icon name="MessageSquarePlus" className="size-3" />
-              <span>Note</span>
-            </Button>
           </div>
         )}
 
@@ -105,7 +104,26 @@ export function BlockShell({
           {children}
         </div>
 
+        {/* Non-overlapping footer note trigger for untitled blocks without their own toolbar */}
+        {!showTopRow && !hasInternalNoteButton && (
+          <div className="mt-1 flex justify-end opacity-0 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-5 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+              aria-label={`Add note to ${scopeLabel}`}
+              onClick={() => onStartAnnotate({ kind: "block" })}
+            >
+              <Icon name="MessageSquarePlus" className="size-3" />
+              <span>Note</span>
+            </Button>
+          </div>
+        )}
+
         <AnnotationThread
+          threadId={threadId}
+          scopeLabel={scopeLabel}
           annotations={annotations}
           showResolved={showResolved}
           onResolve={onResolveAnnotation}
@@ -159,15 +177,19 @@ export function BlockShell({
 
       <div className={flushBody ? "" : "p-3"}>{children}</div>
 
-      <AnnotationThread
-        annotations={annotations}
-        showResolved={showResolved}
-        onResolve={onResolveAnnotation}
-        onDelete={onDeleteAnnotation}
-        composingAnchor={composingAnchor}
-        onCancelCompose={onCancelAnnotate}
-        onSubmitCompose={onSubmitAnnotate}
-      />
+      <div className="px-3 pb-2">
+        <AnnotationThread
+          threadId={threadId}
+          scopeLabel={scopeLabel}
+          annotations={annotations}
+          showResolved={showResolved}
+          onResolve={onResolveAnnotation}
+          onDelete={onDeleteAnnotation}
+          composingAnchor={composingAnchor}
+          onCancelCompose={onCancelAnnotate}
+          onSubmitCompose={onSubmitAnnotate}
+        />
+      </div>
     </section>
   );
 }

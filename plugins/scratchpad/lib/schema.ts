@@ -230,6 +230,7 @@ export const ScratchpadAnnotationSchema = z.object({
   blockId: z.string().min(1).max(120),
   anchor: AnnotationAnchorSchema.optional(),
   body: z.string().min(1).max(4000),
+  images: z.array(z.string().max(300)).max(4).optional(),
   author: z.enum(["user", "agent"]).default("user"),
   resolved: z.boolean().default(false),
   createdAt: z.string(),

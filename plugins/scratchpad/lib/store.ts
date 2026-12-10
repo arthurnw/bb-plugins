@@ -273,6 +273,7 @@ export class ScratchpadStore {
       blockId: string;
       anchor?: AnnotationAnchor;
       body: string;
+      images?: string[];
       author?: "user" | "agent";
     },
   ): ScratchpadDocument {
@@ -284,6 +285,7 @@ export class ScratchpadStore {
       blockId: input.blockId,
       anchor: input.anchor,
       body: input.body.trim(),
+      ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
       author: input.author ?? "user",
       resolved: false,
       createdAt: new Date().toISOString(),

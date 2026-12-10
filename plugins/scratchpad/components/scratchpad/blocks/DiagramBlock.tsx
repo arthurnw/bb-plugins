@@ -6,7 +6,13 @@ import type { ScratchpadBlock } from "@/lib/schema";
 
 type DiagramBlockData = Extract<ScratchpadBlock, { type: "diagram" }>;
 
-export function DiagramBlock({ block }: { block: DiagramBlockData }) {
+export function DiagramBlock({
+  block,
+  onAnnotateBlock,
+}: {
+  block: DiagramBlockData;
+  onAnnotateBlock?: () => void;
+}) {
   const [zoom, setZoom] = useState(1);
   const [selectedDetail, setSelectedDetail] = useState<string | null>(null);
   const detailEntries = block.details ? Object.entries(block.details) : [];
@@ -48,6 +54,18 @@ export function DiagramBlock({ block }: { block: DiagramBlockData }) {
             onClick={() => setZoom(1)}
           >
             Reset
+          </Button>
+        )}
+        {onAnnotateBlock && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={onAnnotateBlock}
+          >
+            <Icon name="MessageSquarePlus" className="size-3" />
+            Note
           </Button>
         )}
       </div>

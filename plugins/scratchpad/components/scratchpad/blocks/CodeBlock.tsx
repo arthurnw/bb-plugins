@@ -1,9 +1,8 @@
 import {
-  experimental_SourceCode as SourceCode,
   experimental_copyToClipboard as copyToClipboard,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -26,8 +25,11 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [selectedText, setSelectedText] = useState<string | null>(null);
-  const codeRef = useRef<HTMLDivElement>(null);
+
+  // GitHub-style line selection state (1-based real file line numbers)
+  const [dragAnchor, setDragAnchor] = useState<number | null>(null);
+  const [selStart, setSelStart] = useState<number | null>(null);
+  const [selEnd, setSelEnd] = useState<number | null>(null);
 
   const needsLoad = block.content === undefined && Boolean(block.path);
 
@@ -59,40 +61,36 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
     };
   }, [needsLoad, block.path, block.from, block.to, threadId, rpc]);
 
-  const content = block.content ?? loaded?.content ?? "";
-  const virtualPath =
-    block.path ??
-    (block.language ? `snippet.${block.language}` : "snippet.txt");
-  const baseLine = block.from ?? 1;
-  const totalLines = content ? content.split(/\r?\n/).length : 1;
+  useEffect(() => {
+    if (dragAnchor === null) return;
+    const stop = () => setDragAnchor(null);
+    window.addEventListener("mouseup", stop);
+    return () => window.removeEventListener("mouseup", stop);
+  }, [dragAnchor]);
 
-  function captureCodeSelection() {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !codeRef.current) {
-      setSelectedText(null);
+  const content = block.content ?? loaded?.content ?? "";
+  const baseLine = block.from ?? 1;
+  const lines = content.split(/\r?\n/);
+
+  const rangeMin =
+    selStart !== null && selEnd !== null ? Math.min(selStart, selEnd) : null;
+  const rangeMax =
+    selStart !== null && selEnd !== null ? Math.max(selStart, selEnd) : null;
+
+  function handleLineMouseDown(lineNum: number, shiftKey: boolean) {
+    if (shiftKey && selStart !== null) {
+      setSelEnd(lineNum);
       return;
     }
-    if (!sel.anchorNode || !codeRef.current.contains(sel.anchorNode)) {
-      setSelectedText(null);
-      return;
-    }
-    const text = sel.toString().trim();
-    setSelectedText(text.length >= 2 ? text : null);
+    setDragAnchor(lineNum);
+    setSelStart(lineNum);
+    setSelEnd(lineNum);
   }
 
-  function resolveLinesForSelection(snippet: string): {
-    start: number;
-    end: number;
-  } | null {
-    const idx = content.indexOf(snippet);
-    if (idx < 0) return null;
-    const before = content.slice(0, idx);
-    const startOffset = before.split(/\r?\n/).length - 1;
-    const spanLines = snippet.split(/\r?\n/).length;
-    return {
-      start: baseLine + startOffset,
-      end: baseLine + startOffset + spanLines - 1,
-    };
+  function handleLineMouseEnter(lineNum: number) {
+    if (dragAnchor !== null) {
+      setSelEnd(lineNum);
+    }
   }
 
   if (loading) {
@@ -104,13 +102,11 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
   }
 
   if (error) {
-    return (
-      <div className="px-3 py-3 text-xs text-destructive">{error}</div>
-    );
+    return <div className="px-3 py-3 text-xs text-destructive">{error}</div>;
   }
 
   return (
-    <div className="space-y-1">
+    <div>
       <div className="flex items-center justify-between gap-2 border-b border-border/40 bg-muted/20 px-3 py-1 text-[11px] text-muted-foreground">
         <span className="truncate font-mono">
           {block.path ?? block.language ?? "code"}
@@ -118,21 +114,59 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
             `:${block.from}${block.to !== undefined ? `–${block.to}` : ""}`}
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-5 px-1.5 text-[10px]"
-            onClick={() =>
-              onAnnotate({
-                kind: "lines",
-                start: baseLine,
-                end: block.to ?? baseLine + totalLines - 1,
-              })
-            }
-          >
-            Note lines
-          </Button>
+          {rangeMin !== null && rangeMax !== null ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-5 gap-1 px-2 text-[10px]"
+                onClick={() => {
+                  onAnnotate({
+                    kind: "lines",
+                    start: rangeMin,
+                    end: rangeMax,
+                  });
+                  setSelStart(null);
+                  setSelEnd(null);
+                }}
+              >
+                <Icon name="MessageSquarePlus" className="size-3" />
+                {rangeMin === rangeMax
+                  ? `Note L${rangeMin}`
+                  : `Note L${rangeMin}–L${rangeMax}`}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-5 px-1 text-[10px]"
+                onClick={() => {
+                  setSelStart(null);
+                  setSelEnd(null);
+                }}
+              >
+                Clear
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-5 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+              onClick={() =>
+                onAnnotate({
+                  kind: "lines",
+                  start: baseLine,
+                  end: block.to ?? baseLine + lines.length - 1,
+                })
+              }
+            >
+              <Icon name="MessageSquarePlus" className="size-3" />
+              Note
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -148,54 +182,57 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
           </Button>
         </div>
       </div>
-      {selectedText && (
-        <div className="flex items-center justify-between gap-2 border-b border-primary/30 bg-primary/5 px-3 py-1 text-xs">
-          <span className="truncate font-mono text-[11px] text-muted-foreground">
-            {(() => {
-              const range = resolveLinesForSelection(selectedText);
-              return range
-                ? range.start === range.end
-                  ? `Line ${range.start}`
-                  : `Lines ${range.start}–${range.end}`
-                : `“${selectedText.slice(0, 50)}”`;
-            })()}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="h-5 shrink-0 gap-1 px-2 text-[10px]"
-            onClick={() => {
-              const range = resolveLinesForSelection(selectedText);
-              if (range) {
-                onAnnotate({ kind: "lines", start: range.start, end: range.end });
-              } else {
-                onAnnotate({ kind: "quote", quote: selectedText.slice(0, 500) });
-              }
-              setSelectedText(null);
-              window.getSelection()?.removeAllRanges();
-            }}
-          >
-            <Icon name="MessageSquarePlus" className="size-3" />
-            Annotate selection
-          </Button>
-        </div>
-      )}
+
       <div
-        ref={codeRef}
-        onMouseUp={captureCodeSelection}
-        onKeyUp={captureCodeSelection}
-        className="max-h-96 overflow-auto text-xs"
+        className="max-h-96 overflow-auto bg-background/60 font-mono text-[12px] leading-5"
+        title="Click or drag line numbers to select lines to annotate"
       >
-        <SourceCode
-          content={content}
-          path={virtualPath}
-          highlightedLines={
-            block.highlight
-              ? { start: block.highlight[0], end: block.highlight[1] }
-              : undefined
-          }
-        />
+        <table className="w-full border-collapse">
+          <tbody>
+            {lines.map((line, i) => {
+              const lineNum = baseLine + i;
+              const isSelected =
+                rangeMin !== null &&
+                rangeMax !== null &&
+                lineNum >= rangeMin &&
+                lineNum <= rangeMax;
+              const isHighlighted =
+                block.highlight &&
+                lineNum >= block.highlight[0] &&
+                lineNum <= block.highlight[1];
+              return (
+                <tr
+                  key={lineNum}
+                  className={
+                    isSelected
+                      ? "bg-primary/15"
+                      : isHighlighted
+                        ? "bg-amber-500/10"
+                        : "hover:bg-muted/30"
+                  }
+                >
+                  <td
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleLineMouseDown(lineNum, e.shiftKey);
+                    }}
+                    onMouseEnter={() => handleLineMouseEnter(lineNum)}
+                    className={`w-10 shrink-0 cursor-pointer select-none border-r border-border/40 px-2 text-right tabular-nums ${
+                      isSelected
+                        ? "bg-primary/20 font-semibold text-primary"
+                        : "text-muted-foreground/70 hover:text-foreground"
+                    }`}
+                  >
+                    {lineNum}
+                  </td>
+                  <td className="whitespace-pre px-3 text-foreground">
+                    {line || " "}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import {
   PluginCliError,
   cliCommand,
@@ -56,8 +59,16 @@ export const rpcContract = defineRpcContract({
       blockId: z.string().min(1),
       anchor: AnnotationAnchorSchema.optional(),
       body: z.string().min(1).max(4000),
+      images: z.array(z.string().max(300)).max(4).optional(),
     }),
     output: ScratchpadDocumentSchema,
+  },
+  uploadNoteImage: {
+    input: z.object({
+      threadId: z.string().min(1),
+      dataUrl: z.string().min(1).max(8_000_000),
+    }),
+    output: z.object({ path: z.string() }),
   },
   resolveAnnotation: {
     input: z.object({
@@ -112,13 +123,63 @@ export default function plugin(bb: BbPluginApi) {
     } satisfies ScratchpadUpdateSignal);
   }
 
+  const filesDir = bb.storage.experimental_directory();
+
+  function safeThreadImagesDir(threadId: string): string {
+    const clean = threadId.replace(/[^a-zA-Z0-9_-]/g, "_");
+    return path.join(filesDir, "note-images", clean);
+  }
+
   bb.events.on("thread.deleted", ({ thread }) => {
     store.delete(thread.id);
+    try {
+      fs.rmSync(safeThreadImagesDir(thread.id), {
+        recursive: true,
+        force: true,
+      });
+    } catch {
+      // ignore cleanup failures
+    }
   });
 
   bb.agents.contributeInstructions(({ threadId }) => {
     if (!threadId) return null;
     return store.getAmbientHint(threadId);
+  });
+
+  bb.http.route("GET", "/note-image", (c) => {
+    const rel = c.req.query("path");
+    if (!rel || !rel.startsWith("note-images/")) {
+      return c.text("Invalid path", 400);
+    }
+    const base = path.resolve(filesDir, "note-images");
+    const target = path.resolve(filesDir, rel);
+    if (target !== base && !target.startsWith(base + path.sep)) {
+      return c.text("Forbidden", 403);
+    }
+    if (!fs.existsSync(target)) {
+      return c.text("Not found", 404);
+    }
+    const ext = path.extname(target).toLowerCase();
+    const mime =
+      ext === ".png"
+        ? "image/png"
+        : ext === ".jpg" || ext === ".jpeg"
+          ? "image/jpeg"
+          : ext === ".webp"
+            ? "image/webp"
+            : ext === ".gif"
+              ? "image/gif"
+              : "application/octet-stream";
+    const bytes = fs.readFileSync(target);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "Content-Type": mime,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
   });
 
   bb.http.route("GET", "/image", async (c) => {
@@ -166,15 +227,36 @@ export default function plugin(bb: BbPluginApi) {
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },
-    addAnnotation: ({ threadId, blockId, anchor, body }) => {
+    addAnnotation: ({ threadId, blockId, anchor, body, images }) => {
       const doc = store.addAnnotation(threadId, {
         blockId,
         anchor,
         body,
+        images,
         author: "user",
       });
       publishUpdate(threadId, doc.revision, "user");
       return doc;
+    },
+    uploadNoteImage: ({ threadId, dataUrl }) => {
+      const match = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(
+        dataUrl,
+      );
+      if (!match) {
+        throw new Error("Unsupported image format (expected png, jpeg, webp, or gif)");
+      }
+      const ext = match[1] === "jpeg" ? "jpg" : match[1];
+      const buf = Buffer.from(match[2], "base64");
+      if (buf.length > 5 * 1024 * 1024) {
+        throw new Error("Pasted image exceeds 5 MB limit");
+      }
+      const dir = safeThreadImagesDir(threadId);
+      fs.mkdirSync(dir, { recursive: true });
+      const fileName = `${randomUUID().slice(0, 12)}.${ext}`;
+      const fullPath = path.join(dir, fileName);
+      fs.writeFileSync(fullPath, buf);
+      const cleanThread = threadId.replace(/[^a-zA-Z0-9_-]/g, "_");
+      return { path: `note-images/${cleanThread}/${fileName}` };
     },
     resolveAnnotation: ({ threadId, annotationId, resolved }) => {
       const doc = store.resolveAnnotation(threadId, annotationId, resolved);

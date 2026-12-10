@@ -1,8 +1,14 @@
-import { useEffect, useState } from "react";
+import {
+  experimental_usePluginId,
+  useRpc,
+} from "@get-bb/plugin-sdk/app";
+import { useEffect, useState, type ClipboardEvent } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { formatAnchorLabel } from "@/lib/format";
 import type { AnnotationAnchor, ScratchpadAnnotation } from "@/lib/schema";
+import type { rpcContract } from "@/server";
 
 export interface AnnotationComposerState {
   blockId: string;
@@ -10,16 +16,29 @@ export interface AnnotationComposerState {
 }
 
 interface AnnotationThreadProps {
+  threadId: string;
+  scopeLabel?: string;
   annotations: ScratchpadAnnotation[];
   showResolved: boolean;
   onResolve: (annotationId: string, resolved: boolean) => void;
   onDelete: (annotationId: string) => void;
   composingAnchor?: AnnotationAnchor | null;
   onCancelCompose?: () => void;
-  onSubmitCompose?: (body: string, anchor?: AnnotationAnchor) => Promise<void>;
+  onSubmitCompose?: (
+    body: string,
+    anchor?: AnnotationAnchor,
+    images?: string[],
+  ) => Promise<void>;
+}
+
+function noteImageUrl(pluginId: string, relPath: string): string {
+  const params = new URLSearchParams({ path: relPath });
+  return `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/note-image?${params.toString()}`;
 }
 
 export function AnnotationThread({
+  threadId,
+  scopeLabel,
   annotations,
   showResolved,
   onResolve,
@@ -28,10 +47,16 @@ export function AnnotationThread({
   onCancelCompose,
   onSubmitCompose,
 }: AnnotationThreadProps) {
+  const pluginId = experimental_usePluginId();
+  const rpc = useRpc<typeof rpcContract>();
+
   const [draft, setDraft] = useState("");
+  const [images, setImages] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [lineStart, setLineStart] = useState<number>(1);
   const [lineEnd, setLineEnd] = useState<number>(1);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (composingAnchor?.kind === "lines") {
@@ -45,9 +70,52 @@ export function AnnotationThread({
 
   if (visible.length === 0 && !isComposing) return null;
 
+  async function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+    if (imageFiles.length === 0) return;
+
+    e.preventDefault();
+    if (images.length >= 4) {
+      toast.error("Maximum 4 screenshots per note");
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const remaining = 4 - images.length;
+      for (const file of imageFiles.slice(0, remaining)) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ""));
+          reader.onerror = () => reject(new Error("Failed to read clipboard image"));
+          reader.readAsDataURL(file);
+        });
+        const uploaded = await rpc.call("uploadNoteImage", {
+          threadId,
+          dataUrl,
+        });
+        setImages((prev) => [...prev, uploaded.path]);
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not attach screenshot",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function handleSubmit() {
     const trimmed = draft.trim();
-    if (!trimmed || !onSubmitCompose) return;
+    if ((!trimmed && images.length === 0) || !onSubmitCompose) return;
     setSubmitting(true);
     try {
       const resolvedAnchor: AnnotationAnchor | undefined =
@@ -58,16 +126,25 @@ export function AnnotationThread({
               end: Math.max(1, Math.max(lineStart, lineEnd)),
             }
           : composingAnchor ?? undefined;
-      await onSubmitCompose(trimmed, resolvedAnchor);
+      await onSubmitCompose(
+        trimmed || "(screenshot attached)",
+        resolvedAnchor,
+        images.length > 0 ? images : undefined,
+      );
       setDraft("");
+      setImages([]);
       onCancelCompose?.();
     } finally {
       setSubmitting(false);
     }
   }
 
+  const anchorDisplay = composingAnchor
+    ? formatAnchorLabel(composingAnchor)
+    : null;
+
   return (
-    <div className="border-t border-border/60 bg-muted/30 px-3 py-2 space-y-2">
+    <div className="mt-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 space-y-2">
       {visible.map((note) => {
         const anchorLabel = formatAnchorLabel(note.anchor);
         return (
@@ -85,7 +162,7 @@ export function AnnotationThread({
               name={note.author === "agent" ? "Bot" : "MessageSquare"}
               className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
             />
-            <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="min-w-0 flex-1 space-y-1">
               {anchorLabel && (
                 <div className="truncate font-mono text-[11px] text-muted-foreground">
                   {anchorLabel}
@@ -94,6 +171,27 @@ export function AnnotationThread({
               <div className="whitespace-pre-wrap break-words leading-relaxed">
                 {note.body}
               </div>
+              {note.images && note.images.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {note.images.map((imgPath) => {
+                    const url = noteImageUrl(pluginId, imgPath);
+                    return (
+                      <button
+                        key={imgPath}
+                        type="button"
+                        onClick={() => setLightboxUrl(url)}
+                        className="overflow-hidden rounded border border-border/70 bg-muted/40 transition hover:ring-1 hover:ring-primary"
+                      >
+                        <img
+                          src={url}
+                          alt="Note screenshot"
+                          className="h-14 max-w-28 object-cover"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
               <Button
@@ -129,12 +227,15 @@ export function AnnotationThread({
           {composingAnchor.kind === "lines" ? (
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
               <Icon name="Pin" className="size-3 shrink-0" />
+              {scopeLabel && <span>{scopeLabel} ·</span>}
               <span>Lines</span>
               <input
                 type="number"
                 min={1}
                 value={lineStart}
-                onChange={(e) => setLineStart(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) =>
+                  setLineStart(Math.max(1, Number(e.target.value) || 1))
+                }
                 aria-label="Start line"
                 className="h-5 w-14 rounded border border-input bg-transparent px-1 text-center text-[11px] text-foreground"
               />
@@ -143,61 +244,117 @@ export function AnnotationThread({
                 type="number"
                 min={1}
                 value={lineEnd}
-                onChange={(e) => setLineEnd(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) =>
+                  setLineEnd(Math.max(1, Number(e.target.value) || 1))
+                }
                 aria-label="End line"
                 className="h-5 w-14 rounded border border-input bg-transparent px-1 text-center text-[11px] text-foreground"
               />
             </div>
           ) : (
-            formatAnchorLabel(composingAnchor) && (
-              <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                <Icon name="Pin" className="size-3 shrink-0" />
-                <span className="truncate">
-                  {formatAnchorLabel(composingAnchor)}
-                </span>
-              </div>
-            )
+            <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+              <Icon name="Pin" className="size-3 shrink-0" />
+              <span className="truncate">
+                {anchorDisplay
+                  ? scopeLabel
+                    ? `${scopeLabel} — ${anchorDisplay}`
+                    : anchorDisplay
+                  : scopeLabel
+                    ? `Block: ${scopeLabel}`
+                    : "Block note"}
+              </span>
+            </div>
           )}
+
           <textarea
             autoFocus
             rows={2}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={(e) => void handlePaste(e)}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
                 void handleSubmit();
               } else if (e.key === "Escape") {
                 e.preventDefault();
+                setImages([]);
                 onCancelCompose?.();
               }
             }}
-            placeholder="Add a note… (⌘Enter to save)"
+            placeholder="Add a note or paste a screenshot… (⌘Enter to save)"
             className="w-full resize-none rounded border border-input bg-transparent px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           />
-          <div className="flex items-center justify-end gap-1.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-xs"
-              onClick={() => {
-                setDraft("");
-                onCancelCompose?.();
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-6 px-2.5 text-xs"
-              disabled={submitting || !draft.trim()}
-              onClick={() => void handleSubmit()}
-            >
-              Save note
-            </Button>
+
+          {images.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {images.map((imgPath) => (
+                <div
+                  key={imgPath}
+                  className="group/thumb relative overflow-hidden rounded border border-border"
+                >
+                  <img
+                    src={noteImageUrl(pluginId, imgPath)}
+                    alt="Attached screenshot"
+                    className="h-12 max-w-24 object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove screenshot"
+                    onClick={() =>
+                      setImages((prev) => prev.filter((p) => p !== imgPath))
+                    }
+                    className="absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full bg-background/90 text-[10px] text-foreground shadow"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] text-muted-foreground">
+              {uploading ? "Uploading screenshot…" : "Tip: ⌘V to paste a screenshot"}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => {
+                  setDraft("");
+                  setImages([]);
+                  onCancelCompose?.();
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-6 px-2.5 text-xs"
+                disabled={submitting || uploading || (!draft.trim() && images.length === 0)}
+                onClick={() => void handleSubmit()}
+              >
+                Save note
+              </Button>
+            </div>
           </div>
+        </div>
+      )}
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-6 backdrop-blur-xs"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <img
+            src={lightboxUrl}
+            alt="Note screenshot"
+            className="max-h-full max-w-full rounded-lg border border-border shadow-lg"
+          />
         </div>
       )}
     </div>
