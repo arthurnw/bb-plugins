@@ -443,12 +443,17 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     }
   }
 
-  async function handleReplyAnnotation(annotationId: string, body: string) {
+  async function handleReplyAnnotation(
+    annotationId: string,
+    body: string,
+    images?: string[],
+  ) {
     try {
       const next = await rpc.call("replyAnnotation", {
         threadId,
         annotationId,
         body,
+        ...(images && images.length > 0 ? { images } : {}),
       });
       setDoc(next);
     } catch (error) {
@@ -622,7 +627,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           void handleResolveAnnotation(id, resolved)
         }
         onDeleteAnnotation={(id) => void handleDeleteAnnotation(id)}
-        onReplyAnnotation={(id, body) => handleReplyAnnotation(id, body)}
+        onReplyAnnotation={(id, body, images) =>
+          handleReplyAnnotation(id, body, images)
+        }
       >
         {renderBlockBody(block, {
           threadId,
@@ -971,7 +978,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                         void handleResolveAnnotation(id, resolved)
                       }
                       onDelete={(id) => void handleDeleteAnnotation(id)}
-                      onReply={(id, body) => handleReplyAnnotation(id, body)}
+                      onReply={(id, body, images) =>
+                        handleReplyAnnotation(id, body, images)
+                      }
                     />
                   </div>
                 </section>
@@ -1036,6 +1045,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
 
         {showSidebar && (
           <NotesSidebar
+            threadId={threadId}
             blocks={doc.blocks}
             annotations={doc.annotations}
             showResolved={showResolved}
@@ -1044,7 +1054,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               void handleResolveAnnotation(id, resolved)
             }
             onDelete={(id) => void handleDeleteAnnotation(id)}
-            onReply={(id, body) => handleReplyAnnotation(id, body)}
+            onReply={(id, body, images) =>
+              handleReplyAnnotation(id, body, images)
+            }
             onAddDocumentNote={(point) =>
               openComposer("__canvas__", { kind: "block" }, point)
             }

@@ -1,18 +1,28 @@
-import { experimental_usePluginId } from "@get-bb/plugin-sdk/app";
-import { useState } from "react";
+import {
+  experimental_usePluginId,
+  useRpc,
+} from "@get-bb/plugin-sdk/app";
+import { useState, type ClipboardEvent } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { blockLabel, formatAnchorLabel } from "@/lib/format";
 import type { ScratchpadAnnotation, ScratchpadBlock } from "@/lib/schema";
+import type { rpcContract } from "@/server";
 
 interface NotesSidebarProps {
+  threadId: string;
   blocks: ScratchpadBlock[];
   annotations: ScratchpadAnnotation[];
   showResolved: boolean;
   onToggleShowResolved: () => void;
   onResolve: (annotationId: string, resolved: boolean) => void;
   onDelete: (annotationId: string) => void;
-  onReply: (annotationId: string, body: string) => Promise<void>;
+  onReply: (
+    annotationId: string,
+    body: string,
+    images?: string[],
+  ) => Promise<void>;
   onAddDocumentNote: (point?: { x: number; y: number }) => void;
   onJumpToBlock: (blockId: string) => void;
   onClose: () => void;
@@ -24,6 +34,7 @@ function noteImageUrl(pluginId: string, relPath: string): string {
 }
 
 export function NotesSidebar({
+  threadId,
   blocks,
   annotations,
   showResolved,
@@ -36,22 +47,74 @@ export function NotesSidebar({
   onClose,
 }: NotesSidebarProps) {
   const pluginId = experimental_usePluginId();
+  const rpc = useRpc<typeof rpcContract>();
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
+  const [replyImages, setReplyImages] = useState<string[]>([]);
+  const [uploadingReply, setUploadingReply] = useState(false);
   const [submittingReply, setSubmittingReply] = useState(false);
 
   const blocksById = new Map(blocks.map((b) => [b.id, b]));
   const visible = annotations.filter((a) => showResolved || !a.resolved);
   const resolvedCount = annotations.filter((a) => a.resolved).length;
 
+  async function handleReplyPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+    if (imageFiles.length === 0) return;
+
+    e.preventDefault();
+    if (replyImages.length >= 4) {
+      toast.error("Maximum 4 screenshots per reply");
+      return;
+    }
+
+    setUploadingReply(true);
+    try {
+      const remaining = 4 - replyImages.length;
+      for (const file of imageFiles.slice(0, remaining)) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ""));
+          reader.onerror = () =>
+            reject(new Error("Failed to read clipboard image"));
+          reader.readAsDataURL(file);
+        });
+        const uploaded = await rpc.call("uploadNoteImage", {
+          threadId,
+          dataUrl,
+        });
+        setReplyImages((prev) => [...prev, uploaded.path]);
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not attach screenshot",
+      );
+    } finally {
+      setUploadingReply(false);
+    }
+  }
+
   async function submitReply(annotationId: string) {
     const trimmed = replyDraft.trim();
-    if (!trimmed) return;
+    if (!trimmed && replyImages.length === 0) return;
     setSubmittingReply(true);
     try {
-      await onReply(annotationId, trimmed);
+      await onReply(
+        annotationId,
+        trimmed || "(screenshot attached)",
+        replyImages.length > 0 ? replyImages : undefined,
+      );
       setReplyDraft("");
+      setReplyImages([]);
       setReplyingId(null);
     } finally {
       setSubmittingReply(false);
@@ -224,6 +287,27 @@ export function NotesSidebar({
                         <div className="whitespace-pre-wrap break-words">
                           {rep.body}
                         </div>
+                        {rep.images && rep.images.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {rep.images.map((imgPath) => {
+                              const url = noteImageUrl(pluginId, imgPath);
+                              return (
+                                <button
+                                  key={imgPath}
+                                  type="button"
+                                  onClick={() => setLightboxUrl(url)}
+                                  className="overflow-hidden rounded border border-border/70 bg-muted/40 transition hover:ring-1 hover:ring-primary"
+                                >
+                                  <img
+                                    src={url}
+                                    alt="Reply screenshot"
+                                    className="h-10 max-w-20 object-cover"
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -238,6 +322,7 @@ export function NotesSidebar({
                         rows={2}
                         value={replyDraft}
                         onChange={(e) => setReplyDraft(e.target.value)}
+                        onPaste={(e) => void handleReplyPaste(e)}
                         onKeyDown={(e) => {
                           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                             e.preventDefault();
@@ -246,37 +331,76 @@ export function NotesSidebar({
                             e.preventDefault();
                             setReplyingId(null);
                             setReplyDraft("");
+                            setReplyImages([]);
                           }
                         }}
                         placeholder={
                           note.resolved
-                            ? "Reply to reopen thread… (⌘Enter)"
-                            : "Reply… (⌘Enter)"
+                            ? "Reply or ⌘V screenshot to reopen… (⌘Enter)"
+                            : "Reply or ⌘V screenshot… (⌘Enter)"
                         }
                         className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                       />
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-5 px-1.5 text-[10px]"
-                          onClick={() => {
-                            setReplyingId(null);
-                            setReplyDraft("");
-                          }}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="h-5 px-2 text-[10px]"
-                          disabled={submittingReply || !replyDraft.trim()}
-                          onClick={() => void submitReply(note.id)}
-                        >
-                          Reply
-                        </Button>
+                      {replyImages.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {replyImages.map((imgPath) => (
+                            <div
+                              key={imgPath}
+                              className="relative overflow-hidden rounded border border-border"
+                            >
+                              <img
+                                src={noteImageUrl(pluginId, imgPath)}
+                                alt="Attached screenshot"
+                                className="h-10 max-w-20 object-cover"
+                              />
+                              <button
+                                type="button"
+                                aria-label="Remove screenshot"
+                                onClick={() =>
+                                  setReplyImages((prev) =>
+                                    prev.filter((p) => p !== imgPath),
+                                  )
+                                }
+                                className="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-full bg-background/90 text-[9px] text-foreground shadow"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[9px] text-muted-foreground">
+                          {uploadingReply ? "Uploading…" : "⌘V screenshot"}
+                        </span>
+                        <div className="flex gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-5 px-1.5 text-[10px]"
+                            onClick={() => {
+                              setReplyingId(null);
+                              setReplyDraft("");
+                              setReplyImages([]);
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-5 px-2 text-[10px]"
+                            disabled={
+                              submittingReply ||
+                              uploadingReply ||
+                              (!replyDraft.trim() && replyImages.length === 0)
+                            }
+                            onClick={() => void submitReply(note.id)}
+                          >
+                            Reply
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -285,6 +409,7 @@ export function NotesSidebar({
                       onClick={() => {
                         setReplyingId(note.id);
                         setReplyDraft("");
+                        setReplyImages([]);
                       }}
                       className="text-[11px] text-muted-foreground hover:text-foreground"
                     >

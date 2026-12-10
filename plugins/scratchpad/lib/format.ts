@@ -133,16 +133,25 @@ export function formatAnnotationsForChat(
     }
   }
 
-  // Include interactive selections and checklist status
+  // Include interactive selections and checklist status if not already covered in pendingEdits
+  const editedTargets = new Set(edits.map((e) => e.target));
   for (const block of doc.blocks) {
-    if (block.type === "decision" && block.selectedOptionId) {
+    if (
+      block.type === "decision" &&
+      block.selectedOptionId &&
+      !editedTargets.has(`decision (${block.id})`)
+    ) {
       const opt = block.options.find((o) => o.id === block.selectedOptionId);
       if (opt) {
         lines.push(
           `- [${blockLabel(block, block.id)}] Selected option: ${opt.name}`,
         );
       }
-    } else if (block.type === "checklist" && notes.length === 0 && edits.length === 0) {
+    } else if (
+      block.type === "checklist" &&
+      notes.length === 0 &&
+      edits.length === 0
+    ) {
       const done = block.items.filter((i) => i.status === "done");
       if (done.length > 0) {
         lines.push(

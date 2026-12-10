@@ -24,7 +24,11 @@ interface BlockShellProps {
   onOpenSidebar?: () => void;
   onResolveAnnotation: (annotationId: string, resolved: boolean) => void;
   onDeleteAnnotation: (annotationId: string) => void;
-  onReplyAnnotation: (annotationId: string, body: string) => Promise<void>;
+  onReplyAnnotation: (
+    annotationId: string,
+    body: string,
+    images?: string[],
+  ) => Promise<void>;
   headerActions?: ReactNode;
   flushBody?: boolean;
   variant?: "card" | "compact";
