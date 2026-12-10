@@ -39,6 +39,7 @@ export interface ScratchpadFontPrefs {
   heading: HeadingFontId;
   body: BodyFontId;
   mono: MonoFontId;
+  scale: number;
 }
 
 export const HEADING_FONTS: FontOption<HeadingFontId>[] = [
@@ -210,7 +211,7 @@ export const FONT_PAIRINGS: FontPairing[] = [
     id: "clean-product",
     label: "Clean Product",
     subtitle: "Geist · Geist Mono",
-    prefs: { heading: "geist", body: "geist", mono: "geist-mono" },
+    prefs: { heading: "geist", body: "geist", mono: "geist-mono", scale: 1 },
   },
   {
     id: "modern-editorial",
@@ -220,6 +221,7 @@ export const FONT_PAIRINGS: FontPairing[] = [
       heading: "hedvig-serif",
       body: "inter",
       mono: "jetbrains-mono",
+      scale: 1,
     },
   },
   {
@@ -230,6 +232,7 @@ export const FONT_PAIRINGS: FontPairing[] = [
       heading: "crimson-pro",
       body: "dm-sans",
       mono: "ibm-plex-mono",
+      scale: 1,
     },
   },
   {
@@ -240,6 +243,7 @@ export const FONT_PAIRINGS: FontPairing[] = [
       heading: "rethink-sans",
       body: "spectral",
       mono: "jetbrains-mono",
+      scale: 1,
     },
   },
   {
@@ -250,6 +254,7 @@ export const FONT_PAIRINGS: FontPairing[] = [
       heading: "plus-jakarta-sans",
       body: "plus-jakarta-sans",
       mono: "space-mono",
+      scale: 1,
     },
   },
   {
@@ -260,13 +265,14 @@ export const FONT_PAIRINGS: FontPairing[] = [
       heading: "sentient",
       body: "general-sans",
       mono: "ibm-plex-mono",
+      scale: 1,
     },
   },
   {
     id: "system",
     label: "System",
     subtitle: "OS default",
-    prefs: { heading: "match", body: "system", mono: "system-mono" },
+    prefs: { heading: "match", body: "system", mono: "system-mono", scale: 1 },
   },
 ];
 
@@ -274,6 +280,7 @@ export const DEFAULT_FONT_PREFS: ScratchpadFontPrefs = {
   heading: "geist",
   body: "geist",
   mono: "geist-mono",
+  scale: 1,
 };
 
 const loadedUrls = new Set<string>();
@@ -312,10 +319,14 @@ export function fontStyleVars(
     HEADING_FONTS.find((f) => f.id === prefs.heading) ?? HEADING_FONTS[0];
   const b = BODY_FONTS.find((f) => f.id === prefs.body) ?? BODY_FONTS[0];
   const m = MONO_FONTS.find((f) => f.id === prefs.mono) ?? MONO_FONTS[0];
+  const scale = Number.isFinite(prefs.scale)
+    ? Math.max(0.85, Math.min(1.4, prefs.scale))
+    : 1;
   return {
     "--sp-font-body": b.family,
     "--sp-font-heading": h.id === "match" ? b.family : h.family,
     "--sp-font-mono": m.family,
+    "--sp-font-scale": String(scale),
     ...(h.headingWeight ? { "--sp-heading-weight": h.headingWeight } : {}),
   };
 }

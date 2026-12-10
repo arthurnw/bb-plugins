@@ -119,29 +119,6 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
-function ChevronSvg({
-  dir,
-  className = "size-3.5",
-}: {
-  dir: "left" | "right";
-  className?: string;
-}) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d={dir === "left" ? "M10 3.5 5.5 8 10 12.5" : "M6 3.5 10.5 8 6 12.5"} />
-    </svg>
-  );
-}
-
 interface ScratchpadViewProps {
   threadId: string;
 }
@@ -178,6 +155,13 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           mono: MONO_FONTS.some((f) => f.id === parsed.mono)
             ? (parsed.mono as ScratchpadFontPrefs["mono"])
             : DEFAULT_FONT_PREFS.mono,
+          scale:
+            typeof parsed.scale === "number" &&
+            Number.isFinite(parsed.scale) &&
+            parsed.scale >= 0.85 &&
+            parsed.scale <= 1.4
+              ? parsed.scale
+              : DEFAULT_FONT_PREFS.scale,
         };
       }
     } catch {
@@ -1054,9 +1038,64 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                       onClick={() => setSettingsView("main")}
                       className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left font-medium text-foreground hover:bg-muted"
                     >
-                      <ChevronSvg dir="left" className="size-3.5 shrink-0" />
+                      <span aria-hidden="true" className="text-sm leading-none text-muted-foreground">
+                        ‹
+                      </span>
                       <span>Fonts</span>
                     </button>
+
+                    {/* Proportional font size scale */}
+                    <div className="mb-1.5 flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2 py-1">
+                      <span className="text-[11px] text-muted-foreground">
+                        Size
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Decrease font size"
+                          disabled={fontPrefs.scale <= 0.85}
+                          onClick={() =>
+                            updateFontPrefs({
+                              ...fontPrefs,
+                              scale: Math.max(
+                                0.85,
+                                Number((fontPrefs.scale - 0.05).toFixed(2)),
+                              ),
+                            })
+                          }
+                          className="flex size-5 items-center justify-center rounded border border-border bg-background text-xs text-foreground hover:bg-muted disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          title="Reset to 100%"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, scale: 1 })
+                          }
+                          className="w-10 text-center font-mono text-[11px] tabular-nums text-foreground hover:text-primary"
+                        >
+                          {Math.round(fontPrefs.scale * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Increase font size"
+                          disabled={fontPrefs.scale >= 1.4}
+                          onClick={() =>
+                            updateFontPrefs({
+                              ...fontPrefs,
+                              scale: Math.min(
+                                1.4,
+                                Number((fontPrefs.scale + 0.05).toFixed(2)),
+                              ),
+                            })
+                          }
+                          className="flex size-5 items-center justify-center rounded border border-border bg-background text-xs text-foreground hover:bg-muted disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
 
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Pairings
@@ -1070,7 +1109,12 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                         <button
                           key={pairing.id}
                           type="button"
-                          onClick={() => updateFontPrefs(pairing.prefs)}
+                          onClick={() =>
+                            updateFontPrefs({
+                              ...pairing.prefs,
+                              scale: fontPrefs.scale,
+                            })
+                          }
                           className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
                             active
                               ? "font-medium text-foreground"
@@ -1210,7 +1254,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                         <span className="max-w-24 truncate">
                           {fontPrefsSummary(fontPrefs)}
                         </span>
-                        <ChevronSvg dir="right" className="size-3.5 shrink-0" />
+                        <span aria-hidden="true" className="text-sm leading-none">
+                          ›
+                        </span>
                       </span>
                     </button>
 
@@ -1388,7 +1434,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         ) : doc.layout ? (
           <div
             ref={scrollContainerRef}
-            className="min-h-0 flex-1 overflow-y-auto"
+            className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
           >
             <div
               className={
@@ -1482,7 +1528,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         ) : (
           <div
             ref={scrollContainerRef}
-            className="min-h-0 flex-1 overflow-y-auto"
+            className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
           >
             <div
               className={
