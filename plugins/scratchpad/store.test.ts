@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import Database from "better-sqlite3";
 import {
   formatAnnotationsForChat,
+  formatTextDiffSnippet,
   summarizeDocumentForAgent,
 } from "./lib/format.ts";
 import { MIGRATIONS, ScratchpadStore } from "./lib/store.ts";
@@ -180,6 +181,16 @@ describe("ScratchpadStore", () => {
 
     const cleared = store.clearPendingEdits("thr_4");
     assert.equal(cleared?.pendingEdits.length, 0);
+  });
+
+  it("centers diff snippets on changes beyond the first 140 characters", () => {
+    const prefix = "A".repeat(180);
+    const diff = formatTextDiffSnippet(
+      `${prefix} old ending here`,
+      `${prefix} new ending here`,
+    );
+    assert.ok(diff.includes("old ending here"));
+    assert.ok(diff.includes("new ending here"));
   });
 
   it("deletes scratchpad on clear", () => {

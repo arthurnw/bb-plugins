@@ -35,13 +35,51 @@ export function blockLabel(block: ScratchpadBlock | undefined, blockId: string):
   return `${block.type} (${block.id})`;
 }
 
+export function formatTextDiffSnippet(
+  before: string,
+  after: string,
+  maxSnippet = 140,
+): string {
+  const a = before.replace(/\s+/g, " ").trim();
+  const b = after.replace(/\s+/g, " ").trim();
+  if (a === b) return "";
+
+  if (a.length <= maxSnippet && b.length <= maxSnippet) {
+    return ` (“${a}” → “${b}”)`;
+  }
+
+  // Find longest common prefix
+  let prefix = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (prefix < minLen && a[prefix] === b[prefix]) {
+    prefix++;
+  }
+  // Find longest common suffix (non-overlapping with prefix)
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const ctx = 24;
+  const start = Math.max(0, prefix - ctx);
+  const aEnd = Math.min(a.length, a.length - suffix + ctx);
+  const bEnd = Math.min(b.length, b.length - suffix + ctx);
+
+  const aSlice = `${start > 0 ? "…" : ""}${a.slice(start, aEnd).slice(0, maxSnippet)}${aEnd < a.length ? "…" : ""}`;
+  const bSlice = `${start > 0 ? "…" : ""}${b.slice(start, bEnd).slice(0, maxSnippet)}${bEnd < b.length ? "…" : ""}`;
+  return ` (“${aSlice}” → “${bSlice}”)`;
+}
+
 export function formatSingleEditForChat(
   title: string,
   edit: Pick<ScratchpadPendingEdit, "target" | "summary" | "before" | "after">,
 ): string {
   const diff =
-    edit.before !== undefined && edit.after !== undefined && edit.before !== edit.after
-      ? ` (“${edit.before.slice(0, 140)}” → “${edit.after.slice(0, 140)}”)`
+    edit.before !== undefined && edit.after !== undefined
+      ? formatTextDiffSnippet(edit.before, edit.after)
       : "";
   return `Updated Scratchpad "${title}" — [${edit.target}] ${edit.summary}${diff}`;
 }
@@ -64,10 +102,8 @@ export function formatAnnotationsForChat(
     lines.push(`### Manual edits (${edits.length})`);
     for (const edit of edits) {
       const diff =
-        edit.before !== undefined &&
-        edit.after !== undefined &&
-        edit.before !== edit.after
-          ? ` (“${edit.before.slice(0, 140)}” → “${edit.after.slice(0, 140)}”)`
+        edit.before !== undefined && edit.after !== undefined
+          ? formatTextDiffSnippet(edit.before, edit.after)
           : "";
       lines.push(`- [${edit.target}] ${edit.summary}${diff}`);
     }
@@ -160,10 +196,8 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
     out.push(`## Manual user edits since last read (${pendingEdits.length})`);
     for (const edit of pendingEdits) {
       const diff =
-        edit.before !== undefined &&
-        edit.after !== undefined &&
-        edit.before !== edit.after
-          ? ` (“${edit.before.slice(0, 160)}” → “${edit.after.slice(0, 160)}”)`
+        edit.before !== undefined && edit.after !== undefined
+          ? formatTextDiffSnippet(edit.before, edit.after, 160)
           : "";
       out.push(`- [${edit.target}] ${edit.summary}${diff}`);
     }
