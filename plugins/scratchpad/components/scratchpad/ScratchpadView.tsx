@@ -23,6 +23,10 @@ import {
 import type { rpcContract } from "@/server";
 import { AnnotationThread } from "./AnnotationThread";
 import { BlockShell } from "./BlockShell";
+import {
+  HtmlLayoutRenderer,
+  extractReferencedBlockIds,
+} from "./HtmlLayoutRenderer";
 import { ChartBlock } from "./blocks/ChartBlock";
 import { ChecklistBlock } from "./blocks/ChecklistBlock";
 import { CodeBlock } from "./blocks/CodeBlock";
@@ -244,7 +248,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     );
   }
 
-  if (!doc || doc.blocks.length === 0) {
+  if (!doc || (doc.blocks.length === 0 && !doc.layout)) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
         <Icon
@@ -266,17 +270,77 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const unresolvedCount = doc.annotations.filter((a) => !a.resolved).length;
   const resolvedCount = doc.annotations.length - unresolvedCount;
   const blockIds = new Set(doc.blocks.map((b) => b.id));
+  const canvasAnnotations = doc.annotations.filter(
+    (a) => a.blockId === "__canvas__",
+  );
   const orphanedAnnotations = doc.annotations.filter(
-    (a) => !blockIds.has(a.blockId),
+    (a) => a.blockId !== "__canvas__" && !blockIds.has(a.blockId),
   );
   const hasVisibleOrphans = orphanedAnnotations.some(
     (a) => showResolved || !a.resolved,
   );
 
   const isFullBleedHtml =
+    !doc.layout &&
     doc.blocks.length === 1 &&
     doc.blocks[0].type === "html" &&
     Boolean(doc.blocks[0].fullBleed);
+
+  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const referencedInLayout = doc.layout
+    ? extractReferencedBlockIds(doc.layout)
+    : null;
+  const unplacedBlocks = referencedInLayout
+    ? doc.blocks.filter((b) => !referencedInLayout.has(b.id))
+    : [];
+
+  function renderMountedBlock(
+    block: ScratchpadBlock,
+    variant: "card" | "compact",
+  ) {
+    const blockNotes = doc!.annotations.filter((a) => a.blockId === block.id);
+    const composingAnchor =
+      composing?.blockId === block.id ? composing.anchor : null;
+    const flushBody =
+      block.type === "code" || block.type === "diff" || block.type === "html";
+
+    return (
+      <BlockShell
+        key={block.id}
+        block={block}
+        annotations={blockNotes}
+        showResolved={showResolved}
+        composingAnchor={composingAnchor}
+        flushBody={flushBody}
+        variant={variant}
+        onStartAnnotate={(anchor) =>
+          setComposing({
+            blockId: block.id,
+            anchor: anchor ?? { kind: "block" },
+          })
+        }
+        onCancelAnnotate={() => setComposing(null)}
+        onSubmitAnnotate={(body, anchor) =>
+          handleAddAnnotation(block.id, body, anchor)
+        }
+        onResolveAnnotation={(id, resolved) =>
+          void handleResolveAnnotation(id, resolved)
+        }
+        onDeleteAnnotation={(id) => void handleDeleteAnnotation(id)}
+      >
+        {renderBlockBody(block, {
+          threadId,
+          annotations: blockNotes,
+          onToggleChecklist: (itemId, status) =>
+            void handleToggleChecklist(block.id, itemId, status),
+          onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
+          onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
+          onProposeToChat: (text) => handleInsertToComposer(text),
+          onAnnotate: (anchor) => setComposing({ blockId: block.id, anchor }),
+        })}
+      </BlockShell>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
@@ -365,58 +429,70 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             onProposeToChat={(text) => handleInsertToComposer(text)}
           />
         </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
-          {doc.blocks.map((block) => {
-            const blockNotes = doc.annotations.filter(
-              (a) => a.blockId === block.id,
-            );
-            const composingAnchor =
-              composing?.blockId === block.id ? composing.anchor : null;
-            const flushBody =
-              block.type === "code" ||
-              block.type === "diff" ||
-              block.type === "html";
+      ) : doc.layout ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-4">
+          <HtmlLayoutRenderer
+            layout={doc.layout}
+            scopeId={threadId}
+            renderBlock={(blockId, { framed }) => {
+              const block = blocksById.get(blockId);
+              if (!block) return null;
+              return renderMountedBlock(block, framed ? "card" : "compact");
+            }}
+            onAnnotateCanvas={(anchor) =>
+              setComposing({ blockId: "__canvas__", anchor })
+            }
+          />
 
-            return (
-              <BlockShell
-                key={block.id}
-                block={block}
-                annotations={blockNotes}
+          {(canvasAnnotations.some((a) => showResolved || !a.resolved) ||
+            composing?.blockId === "__canvas__") && (
+            <section className="overflow-hidden rounded-lg border border-border bg-card">
+              <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                Canvas notes
+              </div>
+              <AnnotationThread
+                annotations={canvasAnnotations}
                 showResolved={showResolved}
-                composingAnchor={composingAnchor}
-                flushBody={flushBody}
-                onStartAnnotate={(anchor) =>
-                  setComposing({
-                    blockId: block.id,
-                    anchor: anchor ?? { kind: "block" },
-                  })
+                composingAnchor={
+                  composing?.blockId === "__canvas__" ? composing.anchor : null
                 }
-                onCancelAnnotate={() => setComposing(null)}
-                onSubmitAnnotate={(body, anchor) =>
-                  handleAddAnnotation(block.id, body, anchor)
+                onCancelCompose={() => setComposing(null)}
+                onSubmitCompose={(body, anchor) =>
+                  handleAddAnnotation("__canvas__", body, anchor)
                 }
-                onResolveAnnotation={(id, resolved) =>
+                onResolve={(id, resolved) =>
                   void handleResolveAnnotation(id, resolved)
                 }
-                onDeleteAnnotation={(id) => void handleDeleteAnnotation(id)}
-              >
-                {renderBlockBody(block, {
-                  threadId,
-                  annotations: blockNotes,
-                  onToggleChecklist: (itemId, status) =>
-                    void handleToggleChecklist(block.id, itemId, status),
-                  onUpdateDecision: (patch) =>
-                    void handleUpdateDecision(block.id, patch),
-                  onUpdateHtmlState: (state) =>
-                    void handleUpdateHtmlState(block.id, state),
-                  onProposeToChat: (text) => handleInsertToComposer(text),
-                  onAnnotate: (anchor) =>
-                    setComposing({ blockId: block.id, anchor }),
-                })}
-              </BlockShell>
-            );
-          })}
+                onDelete={(id) => void handleDeleteAnnotation(id)}
+              />
+            </section>
+          )}
+
+          {unplacedBlocks.length > 0 && (
+            <div className="space-y-3 border-t border-border/50 pt-3">
+              {unplacedBlocks.map((block) => renderMountedBlock(block, "card"))}
+            </div>
+          )}
+
+          {hasVisibleOrphans && (
+            <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
+              <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                Notes from removed blocks
+              </div>
+              <AnnotationThread
+                annotations={orphanedAnnotations}
+                showResolved={showResolved}
+                onResolve={(id, resolved) =>
+                  void handleResolveAnnotation(id, resolved)
+                }
+                onDelete={(id) => void handleDeleteAnnotation(id)}
+              />
+            </section>
+          )}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
+          {doc.blocks.map((block) => renderMountedBlock(block, "card"))}
 
           {hasVisibleOrphans && (
             <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">

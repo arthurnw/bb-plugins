@@ -11,8 +11,10 @@ Unlike chat messages, Scratchpad updates mutate in place without cluttering chat
 
 ## Tools
 
-- `scratchpad_set({ title?, subtitle?, blocks, clearAnnotations?, open? })` — create or replace the document. Preserves existing user annotations on surviving block IDs unless `clearAnnotations: true`.
-- `scratchpad_upsert_block({ block, title?, subtitle?, position?, afterBlockId?, open? })` — add or update one block by `id` without touching sibling blocks. Prefer this for incremental updates.
+- `scratchpad_set({ title?, subtitle?, layout?, blocks, clearAnnotations?, open? })` — create or replace the document.
+  - **Prefer passing `layout`**: an HTML/CSS layout string with `<block id="..." />` placeholders (add `framed` on `<block id="..." framed />` when you want card chrome). Use `<style>` for scoped CSS (grids, typography, spacing, BB theme vars like `var(--muted-foreground)`, `var(--border)`, `var(--primary)`) — styles are automatically scoped to the canvas and `<script>`/`on*`/external URLs are stripped. Any text in `layout` is highlight-to-annotate, and every `<block id="..." />` mounts the live, strongly-typed interactive block in place.
+  - Preserves existing user annotations on surviving block IDs unless `clearAnnotations: true`.
+- `scratchpad_upsert_block({ block, title?, subtitle?, position?, afterBlockId?, open? })` — add or update one block by `id` without touching `layout` or sibling blocks. Prefer this for incremental updates.
 - `scratchpad_remove_block({ blockId })` — remove a block by `id`.
 - `scratchpad_read({ includeRawJson? })` — inspect current state, user checklist toggles, decision weights/selection, HTML widget state, and user annotations.
 - `scratchpad_resolve_annotation({ annotationIds, resolved?, reply? })` — mark user annotations resolved once addressed.

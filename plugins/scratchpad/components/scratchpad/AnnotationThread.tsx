@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { formatAnchorLabel } from "@/lib/format";
@@ -30,6 +30,15 @@ export function AnnotationThread({
 }: AnnotationThreadProps) {
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [lineStart, setLineStart] = useState<number>(1);
+  const [lineEnd, setLineEnd] = useState<number>(1);
+
+  useEffect(() => {
+    if (composingAnchor?.kind === "lines") {
+      setLineStart(composingAnchor.start);
+      setLineEnd(composingAnchor.end);
+    }
+  }, [composingAnchor]);
 
   const visible = annotations.filter((a) => showResolved || !a.resolved);
   const isComposing = composingAnchor !== undefined && composingAnchor !== null;
@@ -41,7 +50,15 @@ export function AnnotationThread({
     if (!trimmed || !onSubmitCompose) return;
     setSubmitting(true);
     try {
-      await onSubmitCompose(trimmed, composingAnchor ?? undefined);
+      const resolvedAnchor: AnnotationAnchor | undefined =
+        composingAnchor?.kind === "lines"
+          ? {
+              kind: "lines",
+              start: Math.max(1, Math.min(lineStart, lineEnd)),
+              end: Math.max(1, Math.max(lineStart, lineEnd)),
+            }
+          : composingAnchor ?? undefined;
+      await onSubmitCompose(trimmed, resolvedAnchor);
       setDraft("");
       onCancelCompose?.();
     } finally {
@@ -109,13 +126,37 @@ export function AnnotationThread({
 
       {isComposing && (
         <div className="space-y-1.5 rounded-md border border-primary/40 bg-background p-2">
-          {formatAnchorLabel(composingAnchor) && (
-            <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+          {composingAnchor.kind === "lines" ? (
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
               <Icon name="Pin" className="size-3 shrink-0" />
-              <span className="truncate">
-                {formatAnchorLabel(composingAnchor)}
-              </span>
+              <span>Lines</span>
+              <input
+                type="number"
+                min={1}
+                value={lineStart}
+                onChange={(e) => setLineStart(Math.max(1, Number(e.target.value) || 1))}
+                aria-label="Start line"
+                className="h-5 w-14 rounded border border-input bg-transparent px-1 text-center text-[11px] text-foreground"
+              />
+              <span>–</span>
+              <input
+                type="number"
+                min={1}
+                value={lineEnd}
+                onChange={(e) => setLineEnd(Math.max(1, Number(e.target.value) || 1))}
+                aria-label="End line"
+                className="h-5 w-14 rounded border border-input bg-transparent px-1 text-center text-[11px] text-foreground"
+              />
             </div>
+          ) : (
+            formatAnchorLabel(composingAnchor) && (
+              <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                <Icon name="Pin" className="size-3 shrink-0" />
+                <span className="truncate">
+                  {formatAnchorLabel(composingAnchor)}
+                </span>
+              </div>
+            )
           )}
           <textarea
             autoFocus

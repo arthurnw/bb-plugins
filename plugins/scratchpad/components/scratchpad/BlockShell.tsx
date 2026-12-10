@@ -20,6 +20,7 @@ interface BlockShellProps {
   onDeleteAnnotation: (annotationId: string) => void;
   headerActions?: ReactNode;
   flushBody?: boolean;
+  variant?: "card" | "compact";
   children: ReactNode;
 }
 
@@ -35,9 +36,87 @@ export function BlockShell({
   onDeleteAnnotation,
   headerActions,
   flushBody = false,
+  variant = "card",
   children,
 }: BlockShellProps) {
   const unresolvedCount = annotations.filter((a) => !a.resolved).length;
+
+  if (variant === "compact") {
+    return (
+      <section
+        data-scratchpad-block={block.id}
+        className="group/block relative rounded-md"
+      >
+        {(block.title || unresolvedCount > 0 || headerActions) && (
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {block.title && (
+                <h3 className="truncate text-xs font-semibold text-foreground">
+                  {block.title}
+                </h3>
+              )}
+              {unresolvedCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                  <Icon name="MessageSquare" className="size-2.5" />
+                  {unresolvedCount}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {headerActions}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/block:opacity-100"
+                aria-label="Add note to this block"
+                onClick={() => onStartAnnotate({ kind: "block" })}
+              >
+                <Icon name="MessageSquarePlus" className="size-3" />
+                <span>Note</span>
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {!block.title && unresolvedCount === 0 && !headerActions && (
+          <div className="pointer-events-none absolute top-1 right-1 z-10 opacity-0 transition-opacity group-hover/block:opacity-100">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="pointer-events-auto h-5 gap-1 px-1.5 text-[10px] shadow-xs"
+              aria-label="Add note to this block"
+              onClick={() => onStartAnnotate({ kind: "block" })}
+            >
+              <Icon name="MessageSquarePlus" className="size-3" />
+              <span>Note</span>
+            </Button>
+          </div>
+        )}
+
+        <div
+          className={
+            flushBody
+              ? "overflow-hidden rounded-md border border-border/60 bg-card"
+              : ""
+          }
+        >
+          {children}
+        </div>
+
+        <AnnotationThread
+          annotations={annotations}
+          showResolved={showResolved}
+          onResolve={onResolveAnnotation}
+          onDelete={onDeleteAnnotation}
+          composingAnchor={composingAnchor}
+          onCancelCompose={onCancelAnnotate}
+          onSubmitCompose={onSubmitAnnotate}
+        />
+      </section>
+    );
+  }
 
   return (
     <section

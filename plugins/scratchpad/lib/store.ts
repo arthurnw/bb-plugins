@@ -20,6 +20,7 @@ export const MIGRATIONS = [
 export interface SetDocInput {
   title?: string;
   subtitle?: string;
+  layout?: string | null;
   blocks: ScratchpadBlock[];
   clearAnnotations?: boolean;
 }
@@ -84,11 +85,19 @@ export class ScratchpadStore {
       ? []
       : existing?.annotations ?? [];
 
+    const nextLayout =
+      input.layout === null
+        ? undefined
+        : input.layout !== undefined
+          ? input.layout
+          : existing?.layout;
+
     return this.save({
       threadId,
       title: input.title ?? existing?.title ?? "Scratchpad",
       subtitle:
         input.subtitle !== undefined ? input.subtitle : existing?.subtitle,
+      ...(nextLayout !== undefined ? { layout: nextLayout } : {}),
       blocks: input.blocks,
       annotations,
       revision,
@@ -125,6 +134,7 @@ export class ScratchpadStore {
       title: input.title ?? existing?.title ?? "Scratchpad",
       subtitle:
         input.subtitle !== undefined ? input.subtitle : existing?.subtitle,
+      ...(existing?.layout !== undefined ? { layout: existing.layout } : {}),
       blocks,
       annotations: existing?.annotations ?? [],
       revision,

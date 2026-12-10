@@ -240,6 +240,7 @@ export const ScratchpadDocumentSchema = z.object({
   threadId: z.string().min(1),
   title: z.string().min(1).max(200),
   subtitle: z.string().max(400).optional(),
+  layout: z.string().max(200_000).optional(),
   blocks: z.array(ScratchpadBlockSchema).max(100),
   annotations: z.array(ScratchpadAnnotationSchema).max(500),
   revision: z.number().int().min(1),

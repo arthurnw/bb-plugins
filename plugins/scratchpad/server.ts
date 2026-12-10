@@ -198,7 +198,7 @@ export default function plugin(bb: BbPluginApi) {
   bb.agents.registerTool({
     name: "scratchpad_set",
     description:
-      "Create or replace this thread's Scratchpad side-panel document with strongly-typed interactive blocks (markdown, checklist, metrics, table, decision, code, diff, chart, diagram, image, html). Preserves existing user annotations on surviving block IDs unless clearAnnotations is true.",
+      "Create or replace this thread's Scratchpad side-panel document. Supply an optional HTML/CSS `layout` string with `<block id=\"...\" />` slots to compose a compact, readable canvas around strongly-typed interactive blocks (markdown, checklist, metrics, table, decision, code, diff, chart, diagram, image, html). Preserves existing user annotations on surviving block IDs unless clearAnnotations is true.",
     presentation: {
       label: {
         pending: "Updating scratchpad",
@@ -208,7 +208,8 @@ export default function plugin(bb: BbPluginApi) {
     parameters: z.object({
       title: z.string().min(1).max(200).optional(),
       subtitle: z.string().max(400).optional(),
-      blocks: z.array(ScratchpadBlockSchema).max(100),
+      layout: z.string().max(200_000).nullable().optional(),
+      blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
       clearAnnotations: z.boolean().optional(),
       open: z.boolean().default(true),
     }),
@@ -222,11 +223,12 @@ export default function plugin(bb: BbPluginApi) {
       const doc = store.setDoc(ctx.threadId, {
         title: args.title,
         subtitle: args.subtitle,
+        layout: args.layout,
         blocks: args.blocks,
         clearAnnotations: args.clearAnnotations,
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
-      return `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)).`;
+      return `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.layout ? ", custom HTML layout" : ""}).`;
     },
   });
 
@@ -484,7 +486,8 @@ export default function plugin(bb: BbPluginApi) {
               .object({
                 title: z.string().min(1).max(200).optional(),
                 subtitle: z.string().max(400).optional(),
-                blocks: z.array(ScratchpadBlockSchema).max(100),
+                layout: z.string().max(200_000).nullable().optional(),
+                blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
                 clearAnnotations: z.boolean().optional(),
                 open: z.boolean().default(true),
               })
@@ -492,6 +495,7 @@ export default function plugin(bb: BbPluginApi) {
             const doc = store.setDoc(threadId, {
               title: payload.title,
               subtitle: payload.subtitle,
+              layout: payload.layout,
               blocks: payload.blocks,
               clearAnnotations: payload.clearAnnotations,
             });

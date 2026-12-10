@@ -29,6 +29,7 @@ export function formatAnchorLabel(anchor?: AnnotationAnchor): string | null {
 }
 
 export function blockLabel(block: ScratchpadBlock | undefined, blockId: string): string {
+  if (blockId === "__canvas__") return "Canvas";
   if (!block) return `Removed block (${blockId})`;
   if (block.title) return `${block.title} (${block.id})`;
   return `${block.type} (${block.id})`;

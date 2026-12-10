@@ -3,7 +3,7 @@ import {
   experimental_copyToClipboard as copyToClipboard,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -26,6 +26,8 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [selectedText, setSelectedText] = useState<string | null>(null);
+  const codeRef = useRef<HTMLDivElement>(null);
 
   const needsLoad = block.content === undefined && Boolean(block.path);
 
@@ -61,6 +63,37 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
   const virtualPath =
     block.path ??
     (block.language ? `snippet.${block.language}` : "snippet.txt");
+  const baseLine = block.from ?? 1;
+  const totalLines = content ? content.split(/\r?\n/).length : 1;
+
+  function captureCodeSelection() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !codeRef.current) {
+      setSelectedText(null);
+      return;
+    }
+    if (!sel.anchorNode || !codeRef.current.contains(sel.anchorNode)) {
+      setSelectedText(null);
+      return;
+    }
+    const text = sel.toString().trim();
+    setSelectedText(text.length >= 2 ? text : null);
+  }
+
+  function resolveLinesForSelection(snippet: string): {
+    start: number;
+    end: number;
+  } | null {
+    const idx = content.indexOf(snippet);
+    if (idx < 0) return null;
+    const before = content.slice(0, idx);
+    const startOffset = before.split(/\r?\n/).length - 1;
+    const spanLines = snippet.split(/\r?\n/).length;
+    return {
+      start: baseLine + startOffset,
+      end: baseLine + startOffset + spanLines - 1,
+    };
+  }
 
   if (loading) {
     return (
@@ -85,23 +118,21 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
             `:${block.from}${block.to !== undefined ? `–${block.to}` : ""}`}
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          {block.from !== undefined && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-5 px-1.5 text-[10px]"
-              onClick={() =>
-                onAnnotate({
-                  kind: "lines",
-                  start: block.from ?? 1,
-                  end: block.to ?? block.from ?? 1,
-                })
-              }
-            >
-              Note lines
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-5 px-1.5 text-[10px]"
+            onClick={() =>
+              onAnnotate({
+                kind: "lines",
+                start: baseLine,
+                end: block.to ?? baseLine + totalLines - 1,
+              })
+            }
+          >
+            Note lines
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -117,7 +148,45 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
           </Button>
         </div>
       </div>
-      <div className="max-h-96 overflow-auto text-xs">
+      {selectedText && (
+        <div className="flex items-center justify-between gap-2 border-b border-primary/30 bg-primary/5 px-3 py-1 text-xs">
+          <span className="truncate font-mono text-[11px] text-muted-foreground">
+            {(() => {
+              const range = resolveLinesForSelection(selectedText);
+              return range
+                ? range.start === range.end
+                  ? `Line ${range.start}`
+                  : `Lines ${range.start}–${range.end}`
+                : `“${selectedText.slice(0, 50)}”`;
+            })()}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="h-5 shrink-0 gap-1 px-2 text-[10px]"
+            onClick={() => {
+              const range = resolveLinesForSelection(selectedText);
+              if (range) {
+                onAnnotate({ kind: "lines", start: range.start, end: range.end });
+              } else {
+                onAnnotate({ kind: "quote", quote: selectedText.slice(0, 500) });
+              }
+              setSelectedText(null);
+              window.getSelection()?.removeAllRanges();
+            }}
+          >
+            <Icon name="MessageSquarePlus" className="size-3" />
+            Annotate selection
+          </Button>
+        </div>
+      )}
+      <div
+        ref={codeRef}
+        onMouseUp={captureCodeSelection}
+        onKeyUp={captureCodeSelection}
+        className="max-h-96 overflow-auto text-xs"
+      >
         <SourceCode
           content={content}
           path={virtualPath}
