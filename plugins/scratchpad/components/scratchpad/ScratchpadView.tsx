@@ -105,6 +105,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     () => readPref(noteModePrefKey, ANNOTATION_MODE_ORDER, "sidebar"),
   );
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
 
   const [doc, setDoc] = useState<ScratchpadDocument | null>(null);
   const [loading, setLoading] = useState(true);
@@ -116,33 +118,44 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const prevConnRef = useRef(connectionState);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  function cycleTheme() {
-    setThemeId((cur) => {
-      const idx = SCRATCHPAD_THEME_ORDER.indexOf(cur);
-      const next =
-        SCRATCHPAD_THEME_ORDER[(idx + 1) % SCRATCHPAD_THEME_ORDER.length];
-      try {
-        localStorage.setItem(themePrefKey, next);
-      } catch {
-        // ignore
+  useEffect(() => {
+    if (!settingsOpen) return;
+    function onPointerDown(e: MouseEvent) {
+      if (
+        settingsRef.current &&
+        !settingsRef.current.contains(e.target as Node)
+      ) {
+        setSettingsOpen(false);
       }
-      return next;
-    });
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setSettingsOpen(false);
+    }
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [settingsOpen]);
+
+  function selectTheme(next: ScratchpadThemeId) {
+    setThemeId(next);
+    try {
+      localStorage.setItem(themePrefKey, next);
+    } catch {
+      // ignore
+    }
   }
 
-  function cycleAnnotationMode() {
-    setAnnotationMode((cur) => {
-      const idx = ANNOTATION_MODE_ORDER.indexOf(cur);
-      const next =
-        ANNOTATION_MODE_ORDER[(idx + 1) % ANNOTATION_MODE_ORDER.length];
-      try {
-        localStorage.setItem(noteModePrefKey, next);
-      } catch {
-        // ignore
-      }
-      if (next === "sidebar") setSidebarOpen(true);
-      return next;
-    });
+  function selectAnnotationMode(next: AnnotationDisplayMode) {
+    setAnnotationMode(next);
+    try {
+      localStorage.setItem(noteModePrefKey, next);
+    } catch {
+      // ignore
+    }
+    if (next === "sidebar") setSidebarOpen(true);
   }
 
   const load = useCallback(async () => {
@@ -492,11 +505,15 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                   if (annotationMode === "sidebar") {
                     setSidebarOpen((v) => !v);
                   } else {
-                    cycleAnnotationMode();
+                    setSettingsOpen(true);
                   }
                 }}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary transition hover:bg-primary/25"
-                title="Toggle notes sidebar"
+                title={
+                  annotationMode === "sidebar"
+                    ? "Toggle notes side rail"
+                    : "Open Scratchpad settings"
+                }
               >
                 <Icon name="MessageSquare" className="size-3" />
                 {unresolvedCount} {unresolvedCount === 1 ? "note" : "notes"}
@@ -510,48 +527,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
-          {/* Theme cycle button */}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-            aria-label={`Theme: ${activeTheme.label} (click to switch)`}
-            onClick={cycleTheme}
-          >
-            <Icon
-              name={activeTheme.mode === "light" ? "Sun" : "Moon"}
-              className="size-3.5"
-            />
-            <span className="hidden sm:inline">{activeTheme.label}</span>
-          </Button>
-
-          {/* Annotation display mode cycle button */}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-            aria-label={`Notes layout: ${ANNOTATION_MODE_LABELS[annotationMode]} (click to switch)`}
-            onClick={cycleAnnotationMode}
-          >
-            <Icon
-              name={
-                annotationMode === "sidebar"
-                  ? "Columns2"
-                  : annotationMode === "popover"
-                    ? "MessageSquare"
-                    : "List"
-              }
-              className="size-3.5"
-            />
-            <span className="hidden md:inline">
-              {ANNOTATION_MODE_LABELS[annotationMode]}
-            </span>
-          </Button>
-
-          {/* Expand / collapse side rail when in sidebar mode */}
+        <div className="flex shrink-0 items-center gap-1">
+          {/* Expand / collapse side rail (shown only in side rail mode) */}
           {annotationMode === "sidebar" && !isFullBleedHtml && (
             <Button
               type="button"
@@ -561,25 +538,101 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               aria-label={sidebarOpen ? "Collapse notes rail" : "Expand notes rail"}
               onClick={() => setSidebarOpen((v) => !v)}
             >
-              <Icon
-                name={sidebarOpen ? "PanelRightClose" : "PanelRightOpen"}
-                className="size-3.5"
-              />
+              <Icon name="Columns2" className="size-3.5" />
             </Button>
           )}
 
-          {annotationMode !== "sidebar" && resolvedCount > 0 && (
+          {/* Settings popover menu (Theme, Show annotations, Clear) */}
+          <div ref={settingsRef} className="relative">
             <Button
               type="button"
-              variant={showResolved ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 px-2 text-xs"
-              aria-label="Toggle resolved notes"
-              onClick={() => setShowResolved((v) => !v)}
+              variant={settingsOpen ? "secondary" : "ghost"}
+              size="icon"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              aria-label="Scratchpad settings"
+              onClick={() => setSettingsOpen((v) => !v)}
             >
-              {showResolved ? "Hide done" : `Done (${resolvedCount})`}
+              <Icon
+                name="Settings"
+                fallback="SlidersHorizontal"
+                className="size-3.5"
+              />
             </Button>
-          )}
+
+            {settingsOpen && (
+              <div className="absolute right-0 top-8 z-50 w-48 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg">
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Theme
+                </div>
+                {SCRATCHPAD_THEME_ORDER.map((id) => {
+                  const t = SCRATCHPAD_THEMES[id];
+                  const active = themeId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => selectTheme(id)}
+                      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                        active ? "font-medium text-foreground" : "text-muted-foreground"
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      {active && <Icon name="Check" className="size-3.5 text-primary" />}
+                    </button>
+                  );
+                })}
+
+                <div className="my-1 border-t border-border/60" />
+
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Show annotations
+                </div>
+                {ANNOTATION_MODE_ORDER.map((mode) => {
+                  const active = annotationMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => selectAnnotationMode(mode)}
+                      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                        active ? "font-medium text-foreground" : "text-muted-foreground"
+                      }`}
+                    >
+                      <span>{ANNOTATION_MODE_LABELS[mode]}</span>
+                      {active && <Icon name="Check" className="size-3.5 text-primary" />}
+                    </button>
+                  );
+                })}
+
+                {annotationMode !== "sidebar" && resolvedCount > 0 && (
+                  <>
+                    <div className="my-1 border-t border-border/60" />
+                    <button
+                      type="button"
+                      onClick={() => setShowResolved((v) => !v)}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span>Show resolved ({resolvedCount})</span>
+                      {showResolved && <Icon name="Check" className="size-3.5 text-primary" />}
+                    </button>
+                  </>
+                )}
+
+                <div className="my-1 border-t border-border/60" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    void handleClear();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive transition-colors hover:bg-destructive/10"
+                >
+                  <Icon name="Trash2" className="size-3.5" />
+                  <span>Clear scratchpad</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Always-visible Insert & Send actions */}
           <Button
@@ -601,19 +654,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             aria-label="Send scratchpad notes & edits to agent now"
             onClick={() => void handleSendToAgent()}
           >
-            <Icon name="Send" className="size-3" />
+            <Icon name="ArrowUp" className="size-3" />
             Send{unresolvedCount > 0 ? ` (${unresolvedCount})` : ""}
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:text-destructive"
-            aria-label="Clear scratchpad"
-            onClick={() => void handleClear()}
-          >
-            <Icon name="Trash2" className="size-3.5" />
           </Button>
         </div>
       </header>
