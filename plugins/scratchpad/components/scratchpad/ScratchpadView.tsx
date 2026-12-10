@@ -115,6 +115,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     null,
   );
   const [sending, setSending] = useState(false);
+  const [noteJumpIndex, setNoteJumpIndex] = useState(0);
   const prevConnRef = useRef(connectionState);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -504,15 +505,19 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 onClick={() => {
                   if (annotationMode === "sidebar") {
                     setSidebarOpen((v) => !v);
-                  } else {
-                    setSettingsOpen(true);
+                    return;
                   }
+                  const openNotes = doc.annotations.filter((a) => !a.resolved);
+                  if (openNotes.length === 0) return;
+                  const target = openNotes[noteJumpIndex % openNotes.length];
+                  setNoteJumpIndex((i) => (i + 1) % openNotes.length);
+                  handleJumpToBlock(target.blockId);
                 }}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary transition hover:bg-primary/25"
                 title={
                   annotationMode === "sidebar"
                     ? "Toggle notes side rail"
-                    : "Open Scratchpad settings"
+                    : "Jump to next unresolved note"
                 }
               >
                 <Icon name="MessageSquare" className="size-3" />
