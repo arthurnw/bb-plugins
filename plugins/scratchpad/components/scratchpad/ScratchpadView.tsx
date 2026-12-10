@@ -8,7 +8,7 @@ import {
   useRpc,
   useSdk,
 } from "@get-bb/plugin-sdk/app";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -50,6 +50,18 @@ import { InputsBlock } from "./blocks/InputsBlock";
 import { MarkdownBlock } from "./blocks/MarkdownBlock";
 import { MetricsBlock } from "./blocks/MetricsBlock";
 import { TableBlock } from "./blocks/TableBlock";
+import {
+  BODY_FONTS,
+  DEFAULT_FONT_PREFS,
+  FONT_PAIRINGS,
+  HEADING_FONTS,
+  MONO_FONTS,
+  ensureAllFontsLoaded,
+  ensurePrefsFontsLoaded,
+  fontPrefsSummary,
+  fontStyleVars,
+  type ScratchpadFontPrefs,
+} from "./fonts";
 import {
   SCRATCHPAD_THEMES,
   SCRATCHPAD_THEME_ORDER,
@@ -123,10 +135,35 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const noteModePrefKey = `${pluginId}:noteMode`;
   const autoNotifyPrefKey = `${pluginId}:autoNotify`;
   const railWidthPrefKey = `${pluginId}:railWidth`;
+  const fontsPrefKey = `${pluginId}:fonts`;
 
   const [themeId, setThemeId] = useState<ScratchpadThemeId>(() =>
     readPref(themePrefKey, SCRATCHPAD_THEME_ORDER, "paper"),
   );
+  const [fontPrefs, setFontPrefs] = useState<ScratchpadFontPrefs>(() => {
+    try {
+      const raw = localStorage.getItem(fontsPrefKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ScratchpadFontPrefs>;
+        return {
+          heading: HEADING_FONTS.some((f) => f.id === parsed.heading)
+            ? (parsed.heading as ScratchpadFontPrefs["heading"])
+            : DEFAULT_FONT_PREFS.heading,
+          body: BODY_FONTS.some((f) => f.id === parsed.body)
+            ? (parsed.body as ScratchpadFontPrefs["body"])
+            : DEFAULT_FONT_PREFS.body,
+          mono: MONO_FONTS.some((f) => f.id === parsed.mono)
+            ? (parsed.mono as ScratchpadFontPrefs["mono"])
+            : DEFAULT_FONT_PREFS.mono,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_FONT_PREFS;
+  });
+  const [settingsView, setSettingsView] = useState<"main" | "fonts">("main");
+  const savedScrollTopRef = useRef<number | null>(null);
   const [annotationMode, setAnnotationMode] = useState<AnnotationDisplayMode>(
     () => readPref(noteModePrefKey, ANNOTATION_MODE_ORDER, "sidebar"),
   );
@@ -175,7 +212,44 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!settingsOpen) return;
+    ensurePrefsFontsLoaded(fontPrefs);
+  }, [fontPrefs]);
+
+  useEffect(() => {
+    if (settingsOpen && settingsView === "fonts") {
+      ensureAllFontsLoaded();
+    }
+  }, [settingsOpen, settingsView]);
+
+  // Preserve scroll position across Edit mode toggles
+  useLayoutEffect(() => {
+    if (savedScrollTopRef.current !== null && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = savedScrollTopRef.current;
+      savedScrollTopRef.current = null;
+    }
+  }, [editMode]);
+
+  function toggleEditMode() {
+    if (scrollContainerRef.current) {
+      savedScrollTopRef.current = scrollContainerRef.current.scrollTop;
+    }
+    setEditMode((v) => !v);
+  }
+
+  function updateFontPrefs(next: ScratchpadFontPrefs) {
+    setFontPrefs(next);
+    try {
+      localStorage.setItem(fontsPrefKey, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    if (!settingsOpen) {
+      setSettingsView("main");
+      return;
+    }
     function onPointerDown(e: MouseEvent) {
       if (
         settingsRef.current &&
@@ -660,7 +734,10 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   }
 
   const activeTheme = SCRATCHPAD_THEMES[themeId];
-  const rootStyle = themeStyleVars(themeId);
+  const rootStyle = {
+    ...themeStyleVars(themeId),
+    ...fontStyleVars(fontPrefs),
+  };
 
   if (loading && !doc) {
     return (
@@ -908,7 +985,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                   : "text-muted-foreground hover:text-foreground"
               }`}
               aria-label={editMode ? "Exit edit mode" : "Edit in place"}
-              onClick={() => setEditMode((v) => !v)}
+              onClick={toggleEditMode}
             >
               <PencilSvg className="size-3.5" />
             </Button>
@@ -946,133 +1023,281 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             </Button>
 
             {settingsOpen && (
-              <div className="absolute right-0 top-8 z-50 w-48 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg">
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Theme
-                </div>
-                {SCRATCHPAD_THEME_ORDER.map((id) => {
-                  const t = SCRATCHPAD_THEMES[id];
-                  const active = themeId === id;
-                  return (
+              <div className="absolute right-0 top-8 z-50 w-56 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg">
+                {settingsView === "fonts" ? (
+                  <div className="max-h-[70vh] overflow-y-auto">
                     <button
-                      key={id}
                       type="button"
-                      onClick={() => selectTheme(id)}
-                      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
-                        active ? "font-medium text-foreground" : "text-muted-foreground"
-                      }`}
+                      onClick={() => setSettingsView("main")}
+                      className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left font-medium text-foreground hover:bg-muted"
                     >
-                      <span>{t.label}</span>
-                      {active && <Icon name="Check" className="size-3.5 text-primary" />}
+                      <Icon name="ChevronLeft" className="size-3.5" />
+                      <span>Fonts</span>
                     </button>
-                  );
-                })}
 
-                <div className="my-1 border-t border-border/60" />
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Pairings
+                    </div>
+                    {FONT_PAIRINGS.map((pairing) => {
+                      const active =
+                        fontPrefs.heading === pairing.prefs.heading &&
+                        fontPrefs.body === pairing.prefs.body &&
+                        fontPrefs.mono === pairing.prefs.mono;
+                      return (
+                        <button
+                          key={pairing.id}
+                          type="button"
+                          onClick={() => updateFontPrefs(pairing.prefs)}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate">{pairing.label}</div>
+                            <div className="truncate text-[10px] text-muted-foreground">
+                              {pairing.subtitle}
+                            </div>
+                          </div>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
 
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Show annotations
-                </div>
-                {ANNOTATION_MODE_ORDER.map((mode) => {
-                  const active = annotationMode === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => selectAnnotationMode(mode)}
-                      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
-                        active ? "font-medium text-foreground" : "text-muted-foreground"
-                      }`}
-                    >
-                      <span>{ANNOTATION_MODE_LABELS[mode]}</span>
-                      {active && <Icon name="Check" className="size-3.5 text-primary" />}
-                    </button>
-                  );
-                })}
+                    <div className="my-1 border-t border-border/60" />
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Headings
+                    </div>
+                    {HEADING_FONTS.map((f) => {
+                      const active = fontPrefs.heading === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, heading: f.id })
+                          }
+                          style={
+                            f.id === "match" ? undefined : { fontFamily: f.family }
+                          }
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <span className="truncate">{f.label}</span>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
 
-                {annotationMode !== "sidebar" && resolvedCount > 0 && (
+                    <div className="my-1 border-t border-border/60" />
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Body
+                    </div>
+                    {BODY_FONTS.map((f) => {
+                      const active = fontPrefs.body === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, body: f.id })
+                          }
+                          style={{ fontFamily: f.family }}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <span className="truncate">{f.label}</span>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    <div className="my-1 border-t border-border/60" />
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Code
+                    </div>
+                    {MONO_FONTS.map((f) => {
+                      const active = fontPrefs.mono === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, mono: f.id })
+                          }
+                          style={{ fontFamily: f.family }}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <span className="truncate">{f.label}</span>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
                   <>
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Theme
+                    </div>
+                    {SCRATCHPAD_THEME_ORDER.map((id) => {
+                      const t = SCRATCHPAD_THEMES[id];
+                      const active = themeId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => selectTheme(id)}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                            active ? "font-medium text-foreground" : "text-muted-foreground"
+                          }`}
+                        >
+                          <span>{t.label}</span>
+                          {active && <Icon name="Check" className="size-3.5 text-primary" />}
+                        </button>
+                      );
+                    })}
+
                     <div className="my-1 border-t border-border/60" />
                     <button
                       type="button"
-                      onClick={() => setShowResolved((v) => !v)}
+                      onClick={() => setSettingsView("fonts")}
                       className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
-                      <span>Show resolved ({resolvedCount})</span>
-                      {showResolved && <Icon name="Check" className="size-3.5 text-primary" />}
+                      <span>Fonts</span>
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <span className="max-w-24 truncate">
+                          {fontPrefsSummary(fontPrefs)}
+                        </span>
+                        <Icon name="ChevronRight" className="size-3" />
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-border/60" />
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Show annotations
+                    </div>
+                    {ANNOTATION_MODE_ORDER.map((mode) => {
+                      const active = annotationMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => selectAnnotationMode(mode)}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                            active ? "font-medium text-foreground" : "text-muted-foreground"
+                          }`}
+                        >
+                          <span>{ANNOTATION_MODE_LABELS[mode]}</span>
+                          {active && <Icon name="Check" className="size-3.5 text-primary" />}
+                        </button>
+                      );
+                    })}
+
+                    {annotationMode !== "sidebar" && resolvedCount > 0 && (
+                      <>
+                        <div className="my-1 border-t border-border/60" />
+                        <button
+                          type="button"
+                          onClick={() => setShowResolved((v) => !v)}
+                          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <span>Show resolved ({resolvedCount})</span>
+                          {showResolved && <Icon name="Check" className="size-3.5 text-primary" />}
+                        </button>
+                      </>
+                    )}
+
+                    <div className="my-1 border-t border-border/60" />
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      View
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setEditMode(false);
+                        setPresentMode((v) => !v);
+                      }}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span>Reading / present mode</span>
+                      {presentMode && <Icon name="Check" className="size-3.5 text-primary" />}
+                    </button>
+
+                    <div className="my-1 border-t border-border/60" />
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Editing
+                    </div>
+                    <button
+                      type="button"
+                      onClick={toggleAutoNotify}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span>Auto-notify agent</span>
+                      {autoNotify && <Icon name="Check" className="size-3.5 text-primary" />}
+                    </button>
+                    {doc.layout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          setSourceDraft(doc.layout ?? "");
+                          setSourceEditorOpen(true);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Icon name="Code" className="size-3.5" />
+                        <span>Edit HTML source</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void openHistory();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <Icon name="RotateCcw" className="size-3.5" />
+                      <span>Version history</span>
+                    </button>
+
+                    <div className="my-1 border-t border-border/60" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void handleClear();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive transition-colors hover:bg-destructive/10"
+                    >
+                      <Icon name="Trash2" className="size-3.5" />
+                      <span>Clear scratchpad</span>
                     </button>
                   </>
                 )}
-
-                <div className="my-1 border-t border-border/60" />
-
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  View
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    setEditMode(false);
-                    setPresentMode((v) => !v);
-                  }}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <span>Reading / present mode</span>
-                  {presentMode && <Icon name="Check" className="size-3.5 text-primary" />}
-                </button>
-
-                <div className="my-1 border-t border-border/60" />
-
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Editing
-                </div>
-                <button
-                  type="button"
-                  onClick={toggleAutoNotify}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <span>Auto-notify agent</span>
-                  {autoNotify && <Icon name="Check" className="size-3.5 text-primary" />}
-                </button>
-                {doc.layout && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setSourceDraft(doc.layout ?? "");
-                      setSourceEditorOpen(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  >
-                    <Icon name="Code" className="size-3.5" />
-                    <span>Edit HTML source</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    void openHistory();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Icon name="RotateCcw" className="size-3.5" />
-                  <span>Version history</span>
-                </button>
-
-                <div className="my-1 border-t border-border/60" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    void handleClear();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive transition-colors hover:bg-destructive/10"
-                >
-                  <Icon name="Trash2" className="size-3.5" />
-                  <span>Clear scratchpad</span>
-                </button>
               </div>
             )}
           </div>
@@ -1102,6 +1327,25 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           </Button>
         </div>
       </header>
+      )}
+
+      {/* Edit mode banner pinned outside the scroll container so toggling Edit never shifts scroll */}
+      {editMode && !presentMode && !isFullBleedHtml && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-primary/25 bg-primary/8 px-4 py-1.5 text-xs text-foreground">
+          <span>
+            <strong>Edit mode:</strong> click any text, checklist item, or table cell to edit in place.
+            {autoNotify ? " Auto-notify is on." : " Edits batch until you click Send."}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="h-6 px-2 text-[11px]"
+            onClick={toggleEditMode}
+          >
+            Done
+          </Button>
+        </div>
       )}
 
       {/* Main area + optional Plannotator-style Notes Sidebar */}
@@ -1140,23 +1384,6 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                     {doc.subtitle}
                   </p>
                 )}
-              </div>
-            )}
-            {editMode && !presentMode && (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs text-foreground">
-                <span>
-                  <strong>Edit mode:</strong> click any text, checklist item, or table cell to edit in place.
-                  {autoNotify ? " Auto-notify is on." : " Edits batch until you click Send."}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() => setEditMode(false)}
-                >
-                  Done
-                </Button>
               </div>
             )}
             <HtmlLayoutRenderer

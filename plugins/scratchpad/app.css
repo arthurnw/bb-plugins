@@ -1,19 +1,23 @@
 /* Scoped editorial typography, elevation, presentation mode, and print polish for Scratchpad */
 
 [data-scratchpad-root] {
+  font-family: var(--sp-font-body, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
 }
 
-[data-scratchpad-root="paper"] .scratchpad-doc-title,
-[data-scratchpad-root="paper"] .scratchpad-canvas h1,
-[data-scratchpad-root="paper"] .scratchpad-canvas h2 {
-  font-family: Georgia, "Iowan Old Style", "Apple Garamond", Charter, Cambria, serif;
+[data-scratchpad-root] .scratchpad-doc-title,
+[data-scratchpad-root] .scratchpad-canvas h1,
+[data-scratchpad-root] .scratchpad-canvas h2 {
+  font-family: var(--sp-font-heading, var(--sp-font-body, inherit));
+  font-weight: var(--sp-heading-weight, 600);
   letter-spacing: -0.02em;
 }
 
-[data-scratchpad-root] .scratchpad-doc-title {
-  letter-spacing: -0.025em;
+[data-scratchpad-root] .font-mono,
+[data-scratchpad-root] code,
+[data-scratchpad-root] pre {
+  font-family: var(--sp-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 [data-scratchpad-root] .scratchpad-canvas {
