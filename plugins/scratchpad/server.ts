@@ -449,6 +449,59 @@ export default function plugin(bb: BbPluginApi) {
             };
           },
         }),
+        set: cliCommand({
+          summary: "Set a thread's scratchpad from a JSON string",
+          options: {
+            thread: {
+              type: "string",
+              description: "Thread ID (defaults to current thread)",
+            },
+            data: {
+              type: "string",
+              required: true,
+              description:
+                "JSON payload: { title?, subtitle?, blocks, clearAnnotations?, open? }",
+            },
+          },
+          async run(input, ctx) {
+            const threadId = input.options.thread ?? ctx.threadId;
+            if (!threadId) {
+              throw new PluginCliError("No thread ID specified", {
+                code: "missing_thread",
+                hint: "Pass --thread <threadId>.",
+              });
+            }
+            let parsedJson: unknown;
+            try {
+              parsedJson = JSON.parse(input.options.data);
+            } catch (err) {
+              throw new PluginCliError(
+                `Invalid JSON: ${err instanceof Error ? err.message : String(err)}`,
+                { code: "invalid_json" },
+              );
+            }
+            const payload = z
+              .object({
+                title: z.string().min(1).max(200).optional(),
+                subtitle: z.string().max(400).optional(),
+                blocks: z.array(ScratchpadBlockSchema).max(100),
+                clearAnnotations: z.boolean().optional(),
+                open: z.boolean().default(true),
+              })
+              .parse(parsedJson);
+            const doc = store.setDoc(threadId, {
+              title: payload.title,
+              subtitle: payload.subtitle,
+              blocks: payload.blocks,
+              clearAnnotations: payload.clearAnnotations,
+            });
+            publishUpdate(threadId, doc.revision, "agent", payload.open);
+            return {
+              exitCode: 0,
+              stdout: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)).\n`,
+            };
+          },
+        }),
       },
     }),
   );
