@@ -241,6 +241,29 @@ describe("ScratchpadStore", () => {
     assert.ok(summary.includes("Max tokens=30"));
   });
 
+  it("records revision history and restores prior revisions cleanly", () => {
+    const store = createStore();
+    const r1 = store.setDoc("thr_6", {
+      title: "Version 1",
+      blocks: [{ id: "m1", type: "markdown", content: "Original text" }],
+    });
+    const r2 = store.updateMarkdownBlock("thr_6", "m1", "Edited text");
+    assert.equal(r2.revision, r1.revision + 1);
+
+    const revs = store.listRevisions("thr_6");
+    assert.equal(revs.length, 2);
+    assert.equal(revs[0].revision, r2.revision);
+    assert.equal(revs[1].revision, r1.revision);
+
+    const restored = store.restoreRevision("thr_6", r1.revision);
+    assert.equal(restored.revision, r2.revision + 1);
+    const blk = restored.blocks[0];
+    assert.equal(blk.type, "markdown");
+    if (blk.type === "markdown") {
+      assert.equal(blk.content, "Original text");
+    }
+  });
+
   it("deletes scratchpad on clear", () => {
     const store = createStore();
     store.setDoc("thr_3", {

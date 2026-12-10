@@ -14,6 +14,9 @@ interface TableBlockProps {
     colKey: string,
     value: string | number | boolean | null,
   ) => void;
+  onEditRows?: (
+    action: { kind: "add" } | { kind: "remove"; rowIndex: number },
+  ) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }
 
@@ -21,6 +24,7 @@ export function TableBlock({
   block,
   editMode = false,
   onEditCell,
+  onEditRows,
   onAnnotate,
 }: TableBlockProps) {
   const [query, setQuery] = useState("");
@@ -193,8 +197,44 @@ export function TableBlock({
                               setEditingCell(null);
                             }}
                             onKeyDown={(e) => {
-                              if (e.key === "Enter") e.currentTarget.blur();
-                              else if (e.key === "Escape") setEditingCell(null);
+                              if (e.key === "Tab") {
+                                e.preventDefault();
+                                const prevStr =
+                                  val === null || val === undefined
+                                    ? ""
+                                    : String(val);
+                                if (editingCell.value !== prevStr) {
+                                  onEditCell(
+                                    originalIndex,
+                                    col.key,
+                                    editingCell.value,
+                                  );
+                                }
+                                const colIdx = block.columns.findIndex(
+                                  (c) => c.key === col.key,
+                                );
+                                const nextColIdx = e.shiftKey
+                                  ? colIdx - 1
+                                  : colIdx + 1;
+                                const nextCol = block.columns[nextColIdx];
+                                if (nextCol) {
+                                  const nextVal = row[nextCol.key];
+                                  setEditingCell({
+                                    rowIndex: originalIndex,
+                                    colKey: nextCol.key,
+                                    value:
+                                      nextVal === null || nextVal === undefined
+                                        ? ""
+                                        : String(nextVal),
+                                  });
+                                } else {
+                                  setEditingCell(null);
+                                }
+                              } else if (e.key === "Enter") {
+                                e.currentTarget.blur();
+                              } else if (e.key === "Escape") {
+                                setEditingCell(null);
+                              }
                             }}
                             className="w-full rounded border border-primary/50 bg-background px-1 py-0.5 text-xs text-foreground focus:outline-none"
                           />
@@ -209,22 +249,38 @@ export function TableBlock({
                     );
                   })}
                   <td className="px-1 text-right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
-                      aria-label="Note on this row"
-                      onClick={() =>
-                        onAnnotate({
-                          kind: "row",
-                          rowIndex: originalIndex,
-                          label: rowLabel,
-                        })
-                      }
-                    >
-                      <Icon name="MessageSquarePlus" className="size-3" />
-                    </Button>
+                    <div className="inline-flex items-center gap-0.5">
+                      {editMode && onEditRows && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                          aria-label={`Delete row ${originalIndex + 1}`}
+                          onClick={() =>
+                            onEditRows({ kind: "remove", rowIndex: originalIndex })
+                          }
+                        >
+                          <Icon name="Trash2" className="size-3" />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                        aria-label="Note on this row"
+                        onClick={() =>
+                          onAnnotate({
+                            kind: "row",
+                            rowIndex: originalIndex,
+                            label: rowLabel,
+                          })
+                        }
+                      >
+                        <Icon name="MessageSquarePlus" className="size-3" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -242,6 +298,21 @@ export function TableBlock({
           </tbody>
         </table>
       </div>
+
+      {editMode && onEditRows && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={() => onEditRows({ kind: "add" })}
+          >
+            <Icon name="Plus" className="size-3" />
+            Add row
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -163,14 +163,60 @@ function isEditableTextElement(el: Element): boolean {
   return true;
 }
 
-function patchLayoutNodeText(
+const INLINE_FORMAT_TAGS = new Set([
+  "strong",
+  "b",
+  "em",
+  "i",
+  "code",
+  "u",
+  "s",
+  "del",
+  "mark",
+  "a",
+  "span",
+  "br",
+]);
+
+function sanitizeInlineHtml(rawHtml: string): string {
+  const parsed = new DOMParser().parseFromString(rawHtml, "text/html");
+  function cleanNode(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return (node.textContent ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const el = node as Element;
+    const tag = el.tagName.toLowerCase();
+    const inner = Array.from(el.childNodes).map(cleanNode).join("");
+    if (!INLINE_FORMAT_TAGS.has(tag)) return inner;
+    if (tag === "br") return "<br>";
+    if (tag === "a") {
+      const href = el.getAttribute("href") ?? "";
+      if (isSafeHref(href)) {
+        const safeHref = href.replace(/"/g, "&quot;");
+        return `<a href="${safeHref}">${inner}</a>`;
+      }
+      return inner;
+    }
+    if (tag === "span") {
+      const cls = el.getAttribute("class");
+      return cls ? `<span class="${cls.replace(/"/g, "&quot;")}">${inner}</span>` : inner;
+    }
+    return `<${tag}>${inner}</${tag}>`;
+  }
+  return Array.from(parsed.body.childNodes).map(cleanNode).join("").trim();
+}
+
+function patchLayoutNodeHtml(
   layout: string,
   nodePath: number[],
-  nextText: string,
+  nextInnerHtml: string,
 ): { layout: string; before: string; after: string } | null {
   const normalized = normalizeBlockTags(layout);
   const doc = new DOMParser().parseFromString(normalized, "text/html");
-  // Preserve <style> tags separately so indices match our render walk (which removes <style> before walking)
   const styles: string[] = [];
   for (const styleEl of Array.from(doc.querySelectorAll("style"))) {
     styles.push(styleEl.outerHTML);
@@ -184,13 +230,15 @@ function patchLayoutNodeText(
   }
   if (current.nodeType !== Node.ELEMENT_NODE) return null;
   const targetEl = current as Element;
-  const before = (targetEl.textContent ?? "").trim();
-  const after = nextText.trim();
-  if (before === after) return null;
+  const beforeText = (targetEl.textContent ?? "").trim();
+  const beforeHtml = targetEl.innerHTML.trim();
+  const sanitized = sanitizeInlineHtml(nextInnerHtml);
+  if (sanitized === beforeHtml) return null;
 
-  targetEl.textContent = after;
+  targetEl.innerHTML = sanitized;
+  const afterText = (targetEl.textContent ?? "").trim();
   const rebuilt = `${styles.join("")}${doc.body.innerHTML}`;
-  return { layout: rebuilt, before, after };
+  return { layout: rebuilt, before: beforeText, after: afterText };
 }
 
 interface HtmlLayoutRendererProps {
@@ -332,9 +380,12 @@ export function HtmlLayoutRenderer({
         props.className = `${existingClass} rounded-xs outline-1 outline-dashed outline-transparent hover:outline-primary/50 focus:outline-primary focus:bg-primary/5 px-0.5 -mx-0.5 transition-colors cursor-text`.trim();
         props.contentEditable = true;
         props.suppressContentEditableWarning = true;
+        props.dangerouslySetInnerHTML = {
+          __html: sanitizeInlineHtml(el.innerHTML),
+        };
         props.onBlur = (e: React.FocusEvent<HTMLElement>) => {
-          const nextText = e.currentTarget.textContent ?? "";
-          const patched = patchLayoutNodeText(layout, pathCopy, nextText);
+          const nextHtml = e.currentTarget.innerHTML ?? "";
+          const patched = patchLayoutNodeHtml(layout, pathCopy, nextHtml);
           if (patched && onUpdateLayout) {
             onUpdateLayout(patched.layout, {
               summary: `Edited <${tag}> text`,
@@ -349,8 +400,7 @@ export function HtmlLayoutRenderer({
             e.currentTarget.blur();
           }
         };
-        // Render plain text inside editable leaf so React and contentEditable stay in sync
-        return createElement(tag, props, el.textContent ?? "");
+        return createElement(tag, props);
       }
 
       const children: ReactNode[] = [];

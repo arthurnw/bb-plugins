@@ -150,6 +150,15 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const prevBlocksJsonRef = useRef<Map<string, string>>(new Map());
   const [sourceEditorOpen, setSourceEditorOpen] = useState(false);
   const [sourceDraft, setSourceDraft] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [revisions, setRevisions] = useState<
+    Array<{
+      revision: number;
+      title: string;
+      blockCount: number;
+      updatedAt: string;
+    }>
+  >([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -320,9 +329,16 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   async function handleEditChecklist(
     blockId: string,
     action:
-      | { kind: "add"; title: string; detail?: string }
-      | { kind: "edit"; itemId: string; title: string; detail?: string }
-      | { kind: "remove"; itemId: string },
+      | { kind: "add"; title: string; detail?: string; tag?: string }
+      | {
+          kind: "edit";
+          itemId: string;
+          title: string;
+          detail?: string;
+          tag?: string;
+        }
+      | { kind: "remove"; itemId: string }
+      | { kind: "reorder"; itemIds: string[] },
   ) {
     try {
       const next = await rpc.call("editChecklist", {
@@ -372,6 +388,74 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       showErrorToast({ error, fallbackMessage: "Could not update cell" });
     }
   }
+
+  async function handleEditTableRows(
+    blockId: string,
+    action: { kind: "add" } | { kind: "remove"; rowIndex: number },
+  ) {
+    try {
+      const next = await rpc.call("editTableRows", {
+        threadId,
+        blockId,
+        action,
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not update table rows" });
+    }
+  }
+
+  async function openHistory() {
+    try {
+      const list = await rpc.call("listRevisions", { threadId });
+      setRevisions(list);
+      setHistoryOpen(true);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not load history" });
+    }
+  }
+
+  async function handleRestoreRevision(revision: number) {
+    try {
+      const next = await rpc.call("restoreRevision", { threadId, revision });
+      setDoc(next);
+      setHistoryOpen(false);
+      toast.success(`Restored revision #${revision}`);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not restore revision" });
+    }
+  }
+
+  // Cmd+Z undo to previous revision when not inside an input/textarea/contentEditable
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.shiftKey) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!doc || doc.revision <= 1) return;
+      e.preventDefault();
+      void rpc
+        .call("listRevisions", { threadId })
+        .then((list) => {
+          const prev = list.find((r) => r.revision < doc.revision);
+          if (prev) return handleRestoreRevision(prev.revision);
+        })
+        .catch(() => undefined);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.revision, threadId, rpc]);
 
   async function handleUpdateLayout(
     layout: string,
@@ -701,6 +785,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           onSaveMarkdown: (content) => void handleUpdateMarkdown(block.id, content),
           onEditTableCell: (rowIndex, colKey, value) =>
             void handleUpdateTableCell(block.id, rowIndex, colKey, value),
+          onEditTableRows: (action) => void handleEditTableRows(block.id, action),
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
           onUpdateInputs: (values) => void handleUpdateInputs(block.id, values),
           onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
@@ -964,6 +1049,17 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                     <span>Edit HTML source</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    void openHistory();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Icon name="RotateCcw" className="size-3.5" />
+                  <span>Version history</span>
+                </button>
 
                 <div className="my-1 border-t border-border/60" />
                 <button
@@ -1267,6 +1363,77 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           </div>
         </div>
       )}
+      {/* Version history modal */}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-xs"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[70vh] w-full max-w-md flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+              <span className="text-xs font-semibold text-foreground">
+                Version History (⌘Z to undo)
+              </span>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <Icon name="X" className="size-3.5" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 divide-y divide-border/50 overflow-y-auto">
+              {revisions.length === 0 ? (
+                <div className="p-6 text-center text-xs text-muted-foreground">
+                  No saved revisions yet.
+                </div>
+              ) : (
+                revisions.map((rev) => {
+                  const isCurrent = rev.revision === doc.revision;
+                  return (
+                    <div
+                      key={rev.revision}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 font-medium text-foreground">
+                          <span className="font-mono text-[11px] text-primary">
+                            rev {rev.revision}
+                          </span>
+                          <span className="truncate">{rev.title}</span>
+                          {isCurrent && (
+                            <span className="rounded bg-primary/15 px-1.5 py-0.2 text-[10px] text-primary">
+                              Current
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {rev.blockCount} block(s) ·{" "}
+                          {new Date(rev.updatedAt).toLocaleTimeString()}
+                        </div>
+                      </div>
+                      {!isCurrent && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => void handleRestoreRevision(rev.revision)}
+                        >
+                          Restore
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1282,15 +1449,25 @@ function renderBlockBody(
     onToggleChecklist: (itemId: string, status: ChecklistStatus) => void;
     onEditChecklist: (
       action:
-        | { kind: "add"; title: string; detail?: string }
-        | { kind: "edit"; itemId: string; title: string; detail?: string }
-        | { kind: "remove"; itemId: string },
+        | { kind: "add"; title: string; detail?: string; tag?: string }
+        | {
+            kind: "edit";
+            itemId: string;
+            title: string;
+            detail?: string;
+            tag?: string;
+          }
+        | { kind: "remove"; itemId: string }
+        | { kind: "reorder"; itemIds: string[] },
     ) => void;
     onSaveMarkdown: (content: string) => void;
     onEditTableCell: (
       rowIndex: number,
       colKey: string,
       value: string | number | boolean | null,
+    ) => void;
+    onEditTableRows: (
+      action: { kind: "add" } | { kind: "remove"; rowIndex: number },
     ) => void;
     onUpdateDecision: (patch: {
       weights?: Record<string, number>;
@@ -1333,6 +1510,7 @@ function renderBlockBody(
           block={block}
           editMode={handlers.editMode}
           onEditCell={handlers.onEditTableCell}
+          onEditRows={handlers.onEditTableRows}
           onAnnotate={handlers.onAnnotate}
         />
       );

@@ -135,16 +135,22 @@ export const rpcContract = defineRpcContract({
           kind: z.literal("add"),
           title: z.string().min(1).max(400),
           detail: z.string().max(2000).optional(),
+          tag: z.string().max(40).optional(),
         }),
         z.object({
           kind: z.literal("edit"),
           itemId: z.string().min(1),
           title: z.string().min(1).max(400),
           detail: z.string().max(2000).optional(),
+          tag: z.string().max(40).optional(),
         }),
         z.object({
           kind: z.literal("remove"),
           itemId: z.string().min(1),
+        }),
+        z.object({
+          kind: z.literal("reorder"),
+          itemIds: z.array(z.string().min(1)).max(200),
         }),
       ]),
     }),
@@ -157,6 +163,35 @@ export const rpcContract = defineRpcContract({
       rowIndex: z.number().int().min(0),
       colKey: z.string().min(1),
       value: TableCellSchema,
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  editTableRows: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      action: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("add") }),
+        z.object({ kind: z.literal("remove"), rowIndex: z.number().int().min(0) }),
+      ]),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  listRevisions: {
+    input: z.object({ threadId: z.string().min(1) }),
+    output: z.array(
+      z.object({
+        revision: z.number().int().min(1),
+        title: z.string(),
+        blockCount: z.number().int().min(0),
+        updatedAt: z.string(),
+      }),
+    ),
+  },
+  restoreRevision: {
+    input: z.object({
+      threadId: z.string().min(1),
+      revision: z.number().int().min(1),
     }),
     output: ScratchpadDocumentSchema,
   },
@@ -389,6 +424,17 @@ export default function plugin(bb: BbPluginApi) {
         colKey,
         value,
       );
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    editTableRows: ({ threadId, blockId, action }) => {
+      const doc = store.editTableRows(threadId, blockId, action);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    listRevisions: ({ threadId }) => store.listRevisions(threadId),
+    restoreRevision: ({ threadId, revision }) => {
+      const doc = store.restoreRevision(threadId, revision);
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },

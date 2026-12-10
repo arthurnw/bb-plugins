@@ -17,7 +17,23 @@ export const MIGRATIONS = [
     doc_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS scratchpad_revisions (
+    thread_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    doc_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (thread_id, revision)
+  )`,
 ];
+
+const MAX_REVISIONS_PER_THREAD = 25;
+
+export interface ScratchpadRevisionSummary {
+  revision: number;
+  title: string;
+  blockCount: number;
+  updatedAt: string;
+}
 
 export interface SetDocInput {
   title?: string;
@@ -67,10 +83,91 @@ export class ScratchpadStore {
            updated_at = excluded.updated_at`,
       )
       .run(validated.threadId, json, validated.updatedAt);
+
+    // Record revision snapshot for undo/redo and version history
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO scratchpad_revisions (thread_id, revision, doc_json, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(validated.threadId, validated.revision, json, validated.updatedAt);
+
+    this.db
+      .prepare(
+        `DELETE FROM scratchpad_revisions
+         WHERE thread_id = ?
+           AND revision NOT IN (
+             SELECT revision FROM scratchpad_revisions
+             WHERE thread_id = ?
+             ORDER BY revision DESC
+             LIMIT ?
+           )`,
+      )
+      .run(validated.threadId, validated.threadId, MAX_REVISIONS_PER_THREAD);
+
     return JSON.parse(json) as ScratchpadDocument;
   }
 
+  listRevisions(threadId: string): ScratchpadRevisionSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT revision, doc_json, created_at
+         FROM scratchpad_revisions
+         WHERE thread_id = ?
+         ORDER BY revision DESC
+         LIMIT ?`,
+      )
+      .all(threadId, MAX_REVISIONS_PER_THREAD) as Array<{
+      revision: number;
+      doc_json: string;
+      created_at: string;
+    }>;
+    const out: ScratchpadRevisionSummary[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.doc_json) as {
+          title?: string;
+          blocks?: unknown[];
+        };
+        out.push({
+          revision: row.revision,
+          title: typeof parsed.title === "string" ? parsed.title : "Scratchpad",
+          blockCount: Array.isArray(parsed.blocks) ? parsed.blocks.length : 0,
+          updatedAt: row.created_at,
+        });
+      } catch {
+        // skip corrupt rows
+      }
+    }
+    return out;
+  }
+
+  restoreRevision(threadId: string, targetRevision: number): ScratchpadDocument {
+    const row = this.db
+      .prepare(
+        `SELECT doc_json FROM scratchpad_revisions WHERE thread_id = ? AND revision = ?`,
+      )
+      .get(threadId, targetRevision) as { doc_json: string } | undefined;
+    if (!row) {
+      throw new Error(`Revision ${targetRevision} not found`);
+    }
+    const existing = this.get(threadId);
+    const snapshot = ScratchpadDocumentSchema.parse(JSON.parse(row.doc_json));
+    const nextRev = Math.max(existing?.revision ?? 0, snapshot.revision) + 1;
+    const restored: ScratchpadDocument = {
+      ...snapshot,
+      revision: nextRev,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    };
+    // Save directly to scratchpad_docs (and record new revision)
+    return this.save(restored);
+  }
+
   delete(threadId: string): boolean {
+    this.db
+      .prepare("DELETE FROM scratchpad_revisions WHERE thread_id = ?")
+      .run(threadId);
     const res = this.db
       .prepare("DELETE FROM scratchpad_docs WHERE thread_id = ?")
       .run(threadId);
@@ -244,9 +341,16 @@ export class ScratchpadStore {
     threadId: string,
     blockId: string,
     action:
-      | { kind: "add"; title: string; detail?: string }
-      | { kind: "edit"; itemId: string; title: string; detail?: string }
-      | { kind: "remove"; itemId: string },
+      | { kind: "add"; title: string; detail?: string; tag?: string }
+      | {
+          kind: "edit";
+          itemId: string;
+          title: string;
+          detail?: string;
+          tag?: string;
+        }
+      | { kind: "remove"; itemId: string }
+      | { kind: "reorder"; itemIds: string[] },
   ): ScratchpadDocument {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
@@ -271,6 +375,7 @@ export class ScratchpadStore {
               id: newId,
               title: action.title.trim(),
               ...(action.detail?.trim() ? { detail: action.detail.trim() } : {}),
+              ...(action.tag?.trim() ? { tag: action.tag.trim() } : {}),
               status: "todo" as const,
             },
           ],
@@ -285,6 +390,17 @@ export class ScratchpadStore {
           items: block.items.filter((i) => i.id !== action.itemId),
         };
       }
+      if (action.kind === "reorder") {
+        const byId = new Map(block.items.map((i) => [i.id, i]));
+        const reordered = action.itemIds
+          .map((id) => byId.get(id))
+          .filter((i): i is (typeof block.items)[number] => i !== undefined);
+        for (const item of block.items) {
+          if (!action.itemIds.includes(item.id)) reordered.push(item);
+        }
+        summary = "Reordered checklist items";
+        return { ...block, items: reordered };
+      }
       const prev = block.items.find((i) => i.id === action.itemId);
       before = prev?.title;
       after = action.title.trim();
@@ -298,6 +414,11 @@ export class ScratchpadStore {
             const trimmedDetail = action.detail.trim();
             if (trimmedDetail) next.detail = trimmedDetail;
             else delete next.detail;
+          }
+          if (action.tag !== undefined) {
+            const trimmedTag = action.tag.trim();
+            if (trimmedTag) next.tag = trimmedTag;
+            else delete next.tag;
           }
           return next;
         }),
@@ -399,6 +520,51 @@ export class ScratchpadStore {
       summary: `Edited row ${rowIndex + 1} · ${colKey}`,
       before: prevVal === null || prevVal === undefined ? "" : String(prevVal),
       after: value === null ? "" : String(value),
+    });
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  editTableRows(
+    threadId: string,
+    blockId: string,
+    action: { kind: "add" } | { kind: "remove"; rowIndex: number },
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let summary = "";
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "table") return block;
+      found = true;
+      if (action.kind === "add") {
+        const emptyRow: Record<string, string | number | boolean | null> = {};
+        for (const col of block.columns) emptyRow[col.key] = "";
+        summary = `Added row ${block.rows.length + 1}`;
+        return { ...block, rows: [...block.rows, emptyRow] };
+      }
+      summary = `Removed row ${action.rowIndex + 1}`;
+      return {
+        ...block,
+        rows: block.rows.filter((_, idx) => idx !== action.rowIndex),
+      };
+    });
+
+    if (!found) {
+      throw new Error(`Table block "${blockId}" not found`);
+    }
+
+    const pendingEdits = this.pushEdit(existing, {
+      target: `table (${blockId})`,
+      summary,
     });
 
     return this.save({
