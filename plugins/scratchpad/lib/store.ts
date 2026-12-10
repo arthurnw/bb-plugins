@@ -541,6 +541,7 @@ export class ScratchpadStore {
       ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
       author: input.author ?? "user",
       resolved: false,
+      replies: [],
       createdAt: new Date().toISOString(),
     };
 
@@ -554,11 +555,58 @@ export class ScratchpadStore {
     });
   }
 
+  replyToAnnotation(
+    threadId: string,
+    annotationId: string,
+    input: {
+      body: string;
+      author?: "user" | "agent";
+      images?: string[];
+    },
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const author = input.author ?? "user";
+    let found = false;
+    const annotations = existing.annotations.map((a) => {
+      if (a.id !== annotationId) return a;
+      found = true;
+      const reply = {
+        id: `rep_${randomUUID().slice(0, 8)}`,
+        author,
+        body: input.body.trim(),
+        ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
+        createdAt: new Date().toISOString(),
+      };
+      return {
+        ...a,
+        // Replying as user to a resolved thread reopens it (Google Docs behavior)
+        resolved: author === "user" ? false : a.resolved,
+        replies: [...(a.replies ?? []), reply],
+      };
+    });
+
+    if (!found) {
+      throw new Error(`Annotation "${annotationId}" not found`);
+    }
+
+    return this.save({
+      ...existing,
+      annotations,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead:
+        author === "agent" ? existing.userMutatedSinceAgentRead : true,
+    });
+  }
+
   resolveAnnotation(
     threadId: string,
     annotationId: string,
     resolved: boolean,
     byAgent = false,
+    replyBody?: string,
   ): ScratchpadDocument {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
@@ -567,7 +615,19 @@ export class ScratchpadStore {
     const annotations = existing.annotations.map((a) => {
       if (a.id !== annotationId) return a;
       found = true;
-      return { ...a, resolved };
+      const nextReplies =
+        replyBody && replyBody.trim()
+          ? [
+              ...(a.replies ?? []),
+              {
+                id: `rep_${randomUUID().slice(0, 8)}`,
+                author: (byAgent ? "agent" : "user") as "user" | "agent",
+                body: replyBody.trim(),
+                createdAt: new Date().toISOString(),
+              },
+            ]
+          : a.replies ?? [];
+      return { ...a, resolved, replies: nextReplies };
     });
 
     if (!found) {

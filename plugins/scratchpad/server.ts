@@ -79,6 +79,15 @@ export const rpcContract = defineRpcContract({
     }),
     output: ScratchpadDocumentSchema,
   },
+  replyAnnotation: {
+    input: z.object({
+      threadId: z.string().min(1),
+      annotationId: z.string().min(1),
+      body: z.string().min(1).max(4000),
+      images: z.array(z.string().max(300)).max(4).optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
   deleteAnnotation: {
     input: z.object({
       threadId: z.string().min(1),
@@ -320,6 +329,15 @@ export default function plugin(bb: BbPluginApi) {
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },
+    replyAnnotation: ({ threadId, annotationId, body, images }) => {
+      const doc = store.replyToAnnotation(threadId, annotationId, {
+        body,
+        author: "user",
+        images,
+      });
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
     deleteAnnotation: ({ threadId, annotationId }) => {
       const doc = store.deleteAnnotation(threadId, annotationId);
       publishUpdate(threadId, doc.revision, "user");
@@ -523,25 +541,19 @@ export default function plugin(bb: BbPluginApi) {
       }
       let doc: ScratchpadDocument | null = null;
       const missing: string[] = [];
-      let replyBlockId: string | null = null;
 
       for (const id of args.annotationIds) {
         try {
-          const current = store.get(ctx.threadId);
-          const target = current?.annotations.find((a) => a.id === id);
-          if (target && !replyBlockId) replyBlockId = target.blockId;
-          doc = store.resolveAnnotation(ctx.threadId, id, args.resolved, true);
+          doc = store.resolveAnnotation(
+            ctx.threadId,
+            id,
+            args.resolved,
+            true,
+            args.reply,
+          );
         } catch {
           missing.push(id);
         }
-      }
-
-      if (doc && args.reply && replyBlockId) {
-        doc = store.addAnnotation(ctx.threadId, {
-          blockId: replyBlockId,
-          body: args.reply,
-          author: "agent",
-        });
       }
 
       if (doc) {

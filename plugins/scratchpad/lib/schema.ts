@@ -225,6 +225,15 @@ export const AnnotationAnchorSchema = z.discriminatedUnion("kind", [
 ]);
 export type AnnotationAnchor = z.infer<typeof AnnotationAnchorSchema>;
 
+export const AnnotationReplySchema = z.object({
+  id: z.string().min(1).max(120),
+  author: z.enum(["user", "agent"]).default("user"),
+  body: z.string().min(1).max(4000),
+  images: z.array(z.string().max(300)).max(4).optional(),
+  createdAt: z.string(),
+});
+export type AnnotationReply = z.infer<typeof AnnotationReplySchema>;
+
 export const ScratchpadAnnotationSchema = z.object({
   id: z.string().min(1).max(120),
   blockId: z.string().min(1).max(120),
@@ -233,6 +242,7 @@ export const ScratchpadAnnotationSchema = z.object({
   images: z.array(z.string().max(300)).max(4).optional(),
   author: z.enum(["user", "agent"]).default("user"),
   resolved: z.boolean().default(false),
+  replies: z.array(AnnotationReplySchema).max(50).default([]),
   createdAt: z.string(),
 });
 export type ScratchpadAnnotation = z.infer<typeof ScratchpadAnnotationSchema>;

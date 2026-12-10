@@ -92,9 +92,27 @@ describe("ScratchpadStore", () => {
 
     // Agent reads (clears pending edits) and resolves annotation -> clears ambient hint
     store.markAgentRead("thr_1");
+    // Agent resolves with a reply -> reply nests inside the thread, not as a separate note
     const noteId = doc4.annotations[0].id;
-    store.resolveAnnotation("thr_1", noteId, true, true);
+    const resolvedDoc = store.resolveAnnotation(
+      "thr_1",
+      noteId,
+      true,
+      true,
+      "Updated to use short-lived tokens.",
+    );
+    assert.equal(resolvedDoc.annotations.length, 1);
+    assert.equal(resolvedDoc.annotations[0].replies.length, 1);
+    assert.equal(resolvedDoc.annotations[0].replies[0].author, "agent");
     assert.equal(store.getAmbientHint("thr_1"), null);
+
+    // User replying to a resolved thread reopens it
+    const reopened = store.replyToAnnotation("thr_1", noteId, {
+      body: "What about refresh token TTL?",
+      author: "user",
+    });
+    assert.equal(reopened.annotations[0].resolved, false);
+    assert.equal(reopened.annotations[0].replies.length, 2);
   });
 
   it("updates decision weights and selected option", () => {

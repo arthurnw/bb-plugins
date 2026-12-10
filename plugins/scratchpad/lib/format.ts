@@ -123,6 +123,13 @@ export function formatAnnotationsForChat(
           ? ` (${note.images.length} screenshot${note.images.length === 1 ? "" : "s"}: ${note.images.join(", ")})`
           : "";
       lines.push(`- ${prefix} ${note.body}${imgSuffix}`);
+      for (const rep of note.replies ?? []) {
+        const repImgs =
+          rep.images && rep.images.length > 0
+            ? ` (${rep.images.length} screenshot${rep.images.length === 1 ? "" : "s"}: ${rep.images.join(", ")})`
+            : "";
+        lines.push(`  - [${rep.author} reply] ${rep.body}${repImgs}`);
+      }
     }
   }
 
@@ -218,6 +225,9 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
       out.push(
         `- (${a.id}) [${target}${anchor ? ` — ${anchor}` : ""}] (${a.author}): ${a.body}${imgSuffix}`,
       );
+      for (const rep of a.replies ?? []) {
+        out.push(`  - (${rep.author} reply): ${rep.body}`);
+      }
     }
   }
 

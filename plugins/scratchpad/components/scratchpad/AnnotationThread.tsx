@@ -22,6 +22,7 @@ interface AnnotationThreadProps {
   showResolved: boolean;
   onResolve: (annotationId: string, resolved: boolean) => void;
   onDelete: (annotationId: string) => void;
+  onReply?: (annotationId: string, body: string) => Promise<void>;
   composingAnchor?: AnnotationAnchor | null;
   onCancelCompose?: () => void;
   onSubmitCompose?: (
@@ -43,6 +44,7 @@ export function AnnotationThread({
   showResolved,
   onResolve,
   onDelete,
+  onReply,
   composingAnchor,
   onCancelCompose,
   onSubmitCompose,
@@ -57,6 +59,9 @@ export function AnnotationThread({
   const [lineStart, setLineStart] = useState<number>(1);
   const [lineEnd, setLineEnd] = useState<number>(1);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [replyingId, setReplyingId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [submittingReply, setSubmittingReply] = useState(false);
 
   useEffect(() => {
     if (composingAnchor?.kind === "lines") {
@@ -190,6 +195,100 @@ export function AnnotationThread({
                       </button>
                     );
                   })}
+                </div>
+              )}
+              {(note.replies ?? []).length > 0 && (
+                <div className="mt-1.5 space-y-1 border-t border-border/40 pt-1.5">
+                  {(note.replies ?? []).map((rep) => (
+                    <div
+                      key={rep.id}
+                      className={`border-l-2 pl-2 text-[11px] leading-relaxed ${
+                        rep.author === "agent"
+                          ? "border-primary/60 text-foreground"
+                          : "border-border text-foreground"
+                      }`}
+                    >
+                      <span className="font-medium text-muted-foreground">
+                        {rep.author === "agent" ? "Agent: " : "You: "}
+                      </span>
+                      <span className="whitespace-pre-wrap break-words">
+                        {rep.body}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {onReply && (
+                <div className="pt-1">
+                  {replyingId === note.id ? (
+                    <div className="space-y-1">
+                      <textarea
+                        autoFocus
+                        rows={2}
+                        value={replyDraft}
+                        onChange={(e) => setReplyDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                            e.preventDefault();
+                            if (!replyDraft.trim()) return;
+                            setSubmittingReply(true);
+                            void onReply(note.id, replyDraft.trim()).finally(() => {
+                              setSubmittingReply(false);
+                              setReplyDraft("");
+                              setReplyingId(null);
+                            });
+                          } else if (e.key === "Escape") {
+                            setReplyingId(null);
+                            setReplyDraft("");
+                          }
+                        }}
+                        placeholder="Reply… (⌘Enter)"
+                        className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-5 px-1.5 text-[10px]"
+                          onClick={() => {
+                            setReplyingId(null);
+                            setReplyDraft("");
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-5 px-2 text-[10px]"
+                          disabled={submittingReply || !replyDraft.trim()}
+                          onClick={() => {
+                            if (!replyDraft.trim()) return;
+                            setSubmittingReply(true);
+                            void onReply(note.id, replyDraft.trim()).finally(() => {
+                              setSubmittingReply(false);
+                              setReplyDraft("");
+                              setReplyingId(null);
+                            });
+                          }}
+                        >
+                          Reply
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingId(note.id);
+                        setReplyDraft("");
+                      }}
+                      className="text-[11px] text-muted-foreground hover:text-foreground"
+                    >
+                      {note.resolved ? "Reply to reopen…" : "Reply…"}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

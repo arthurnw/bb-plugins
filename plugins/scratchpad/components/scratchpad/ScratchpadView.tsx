@@ -441,6 +441,19 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     }
   }
 
+  async function handleReplyAnnotation(annotationId: string, body: string) {
+    try {
+      const next = await rpc.call("replyAnnotation", {
+        threadId,
+        annotationId,
+        body,
+      });
+      setDoc(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not post reply" });
+    }
+  }
+
   async function handleClear() {
     try {
       await rpc.call("clear", { threadId });
@@ -607,6 +620,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           void handleResolveAnnotation(id, resolved)
         }
         onDeleteAnnotation={(id) => void handleDeleteAnnotation(id)}
+        onReplyAnnotation={(id, body) => handleReplyAnnotation(id, body)}
       >
         {renderBlockBody(block, {
           threadId,
@@ -935,6 +949,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                         void handleResolveAnnotation(id, resolved)
                       }
                       onDelete={(id) => void handleDeleteAnnotation(id)}
+                      onReply={(id, body) => handleReplyAnnotation(id, body)}
                     />
                   </div>
                 </section>
@@ -1007,6 +1022,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               void handleResolveAnnotation(id, resolved)
             }
             onDelete={(id) => void handleDeleteAnnotation(id)}
+            onReply={(id, body) => handleReplyAnnotation(id, body)}
             onJumpToBlock={handleJumpToBlock}
             onClose={() => setSidebarOpen(false)}
           />

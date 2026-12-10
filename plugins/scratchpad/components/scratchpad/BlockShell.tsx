@@ -24,6 +24,7 @@ interface BlockShellProps {
   onOpenSidebar?: () => void;
   onResolveAnnotation: (annotationId: string, resolved: boolean) => void;
   onDeleteAnnotation: (annotationId: string) => void;
+  onReplyAnnotation: (annotationId: string, body: string) => Promise<void>;
   headerActions?: ReactNode;
   flushBody?: boolean;
   variant?: "card" | "compact";
@@ -42,6 +43,7 @@ export function BlockShell({
   onOpenSidebar,
   onResolveAnnotation,
   onDeleteAnnotation,
+  onReplyAnnotation,
   headerActions,
   flushBody = false,
   variant = "card",
@@ -100,6 +102,7 @@ export function BlockShell({
               showResolved={showResolved}
               onResolve={onResolveAnnotation}
               onDelete={onDeleteAnnotation}
+              onReply={onReplyAnnotation}
             />
           </div>
         </div>
@@ -191,6 +194,7 @@ export function BlockShell({
             showResolved={showResolved}
             onResolve={onResolveAnnotation}
             onDelete={onDeleteAnnotation}
+            onReply={onReplyAnnotation}
           />
         )}
       </section>
@@ -249,6 +253,7 @@ export function BlockShell({
             showResolved={showResolved}
             onResolve={onResolveAnnotation}
             onDelete={onDeleteAnnotation}
+            onReply={onReplyAnnotation}
           />
         </div>
       )}
