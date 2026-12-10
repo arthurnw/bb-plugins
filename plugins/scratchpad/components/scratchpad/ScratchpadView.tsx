@@ -1,6 +1,7 @@
 import {
   experimental_showErrorToast as showErrorToast,
   experimental_useAppPanel as useAppPanel,
+  experimental_usePluginId,
   useComposer,
   useRealtime,
   useRealtimeConnectionState,
@@ -11,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { formatAnnotationsForChat } from "@/lib/format";
+import { blockLabel, formatAnnotationsForChat } from "@/lib/format";
 import {
   SCRATCHPAD_CHANNEL,
   type AnnotationAnchor,
@@ -22,11 +23,16 @@ import {
 } from "@/lib/schema";
 import type { rpcContract } from "@/server";
 import { AnnotationThread } from "./AnnotationThread";
-import { BlockShell } from "./BlockShell";
+import { BlockShell, type AnnotationDisplayMode } from "./BlockShell";
+import {
+  FloatingNoteComposer,
+  type FloatingComposeRequest,
+} from "./FloatingNoteComposer";
 import {
   HtmlLayoutRenderer,
   extractReferencedBlockIds,
 } from "./HtmlLayoutRenderer";
+import { NotesSidebar } from "./NotesSidebar";
 import { ChartBlock } from "./blocks/ChartBlock";
 import { ChecklistBlock } from "./blocks/ChecklistBlock";
 import { CodeBlock } from "./blocks/CodeBlock";
@@ -38,6 +44,12 @@ import { ImageBlock } from "./blocks/ImageBlock";
 import { MarkdownBlock } from "./blocks/MarkdownBlock";
 import { MetricsBlock } from "./blocks/MetricsBlock";
 import { TableBlock } from "./blocks/TableBlock";
+import {
+  SCRATCHPAD_THEMES,
+  SCRATCHPAD_THEME_ORDER,
+  themeStyleVars,
+  type ScratchpadThemeId,
+} from "./themes";
 
 export const SCRATCHPAD_TAB = {
   id: "scratchpad",
@@ -45,26 +57,93 @@ export const SCRATCHPAD_TAB = {
   availability: "fixed" as const,
 };
 
+const ANNOTATION_MODE_ORDER: AnnotationDisplayMode[] = [
+  "sidebar",
+  "inline",
+  "popover",
+];
+
+const ANNOTATION_MODE_LABELS: Record<AnnotationDisplayMode, string> = {
+  sidebar: "Side rail",
+  inline: "Inline",
+  popover: "Popover",
+};
+
+function readPref<T extends string>(
+  key: string,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  try {
+    const val = localStorage.getItem(key) as T | null;
+    if (val && allowed.includes(val)) return val;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
 interface ScratchpadViewProps {
   threadId: string;
 }
 
 export function ScratchpadView({ threadId }: ScratchpadViewProps) {
+  const pluginId = experimental_usePluginId();
   const rpc = useRpc<typeof rpcContract>();
   const sdk = useSdk();
   const composer = useComposer();
   const panel = useAppPanel();
   const connectionState = useRealtimeConnectionState();
 
+  const themePrefKey = `${pluginId}:theme`;
+  const noteModePrefKey = `${pluginId}:noteMode`;
+
+  const [themeId, setThemeId] = useState<ScratchpadThemeId>(() =>
+    readPref(themePrefKey, SCRATCHPAD_THEME_ORDER, "paper"),
+  );
+  const [annotationMode, setAnnotationMode] = useState<AnnotationDisplayMode>(
+    () => readPref(noteModePrefKey, ANNOTATION_MODE_ORDER, "sidebar"),
+  );
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
   const [doc, setDoc] = useState<ScratchpadDocument | null>(null);
   const [loading, setLoading] = useState(true);
   const [showResolved, setShowResolved] = useState(false);
-  const [composing, setComposing] = useState<{
-    blockId: string;
-    anchor: AnnotationAnchor;
-  } | null>(null);
+  const [composeReq, setComposeReq] = useState<FloatingComposeRequest | null>(
+    null,
+  );
   const [sending, setSending] = useState(false);
   const prevConnRef = useRef(connectionState);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  function cycleTheme() {
+    setThemeId((cur) => {
+      const idx = SCRATCHPAD_THEME_ORDER.indexOf(cur);
+      const next =
+        SCRATCHPAD_THEME_ORDER[(idx + 1) % SCRATCHPAD_THEME_ORDER.length];
+      try {
+        localStorage.setItem(themePrefKey, next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
+
+  function cycleAnnotationMode() {
+    setAnnotationMode((cur) => {
+      const idx = ANNOTATION_MODE_ORDER.indexOf(cur);
+      const next =
+        ANNOTATION_MODE_ORDER[(idx + 1) % ANNOTATION_MODE_ORDER.length];
+      try {
+        localStorage.setItem(noteModePrefKey, next);
+      } catch {
+        // ignore
+      }
+      if (next === "sidebar") setSidebarOpen(true);
+      return next;
+    });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -82,11 +161,10 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
 
   useEffect(() => {
     setLoading(true);
-    setComposing(null);
+    setComposeReq(null);
     void load();
   }, [load]);
 
-  // Reconcile on realtime reconnect
   useEffect(() => {
     const prev = prevConnRef.current;
     prevConnRef.current = connectionState;
@@ -95,7 +173,6 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     }
   }, [connectionState, load]);
 
-  // Live updates from backend
   useRealtime(SCRATCHPAD_CHANNEL, (raw) => {
     const signal = raw as ScratchpadUpdateSignal | null;
     if (!signal || signal.threadId !== threadId) return;
@@ -173,6 +250,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         images,
       });
       setDoc(next);
+      if (annotationMode === "sidebar") {
+        setSidebarOpen(true);
+      }
     } catch (error) {
       showErrorToast({ error, fallbackMessage: "Could not save note" });
     }
@@ -234,7 +314,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         mode: "auto",
         input: [{ type: "text", text: payload, mentions: [] }],
       });
-      toast.success("Sent notes to agent");
+      toast.success("Sent to agent");
     } catch (error) {
       showErrorToast({ error, fallbackMessage: "Could not send notes" });
     } finally {
@@ -242,9 +322,33 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     }
   }
 
+  function handleJumpToBlock(blockId: string) {
+    const root = scrollContainerRef.current;
+    if (!root) return;
+    if (blockId === "__canvas__") {
+      root.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    const el = root.querySelector(`[data-scratchpad-block="${CSS.escape(blockId)}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("ring-2", "ring-primary");
+      setTimeout(() => {
+        el.classList.remove("ring-2", "ring-primary");
+      }, 1200);
+    }
+  }
+
+  const activeTheme = SCRATCHPAD_THEMES[themeId];
+  const rootStyle = themeStyleVars(themeId);
+
   if (loading && !doc) {
     return (
-      <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+      <div
+        data-scratchpad-root={themeId}
+        style={rootStyle}
+        className="flex h-full items-center justify-center bg-background p-6 text-xs text-muted-foreground"
+      >
         Loading scratchpad…
       </div>
     );
@@ -252,7 +356,11 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
 
   if (!doc || (doc.blocks.length === 0 && !doc.layout)) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+      <div
+        data-scratchpad-root={themeId}
+        style={rootStyle}
+        className="flex h-full flex-col items-center justify-center gap-2 bg-background p-6 text-center text-foreground"
+      >
         <Icon
           name="NotebookPen"
           className="size-7 text-muted-foreground/60"
@@ -262,7 +370,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         </div>
         <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
           Ask the agent to draw a plan, checklist, table, chart, diagram, diff,
-          or interactive HTML widget here. Any notes or toggles you make stay
+          or interactive HTML canvas here. Any notes or toggles you make stay
           synced with the agent.
         </p>
       </div>
@@ -296,13 +404,20 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     ? doc.blocks.filter((b) => !referencedInLayout.has(b.id))
     : [];
 
+  function openComposer(
+    blockId: string,
+    anchor: AnnotationAnchor,
+    point?: { x: number; y: number },
+  ) {
+    const scopeLabel = blockLabel(blocksById.get(blockId), blockId);
+    setComposeReq({ blockId, scopeLabel, anchor, point });
+  }
+
   function renderMountedBlock(
     block: ScratchpadBlock,
     variant: "card" | "compact",
   ) {
     const blockNotes = doc!.annotations.filter((a) => a.blockId === block.id);
-    const composingAnchor =
-      composing?.blockId === block.id ? composing.anchor : null;
     const flushBody =
       block.type === "code" || block.type === "diff" || block.type === "html";
     const hasInternalNoteButton =
@@ -319,20 +434,14 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         block={block}
         annotations={blockNotes}
         showResolved={showResolved}
-        composingAnchor={composingAnchor}
+        annotationMode={annotationMode}
         flushBody={flushBody}
         variant={variant}
         hasInternalNoteButton={hasInternalNoteButton}
-        onStartAnnotate={(anchor) =>
-          setComposing({
-            blockId: block.id,
-            anchor: anchor ?? { kind: "block" },
-          })
+        onStartAnnotate={(anchor, point) =>
+          openComposer(block.id, anchor ?? { kind: "block" }, point)
         }
-        onCancelAnnotate={() => setComposing(null)}
-        onSubmitAnnotate={(body, anchor, images) =>
-          handleAddAnnotation(block.id, body, anchor, images)
-        }
+        onOpenSidebar={() => setSidebarOpen(true)}
         onResolveAnnotation={(id, resolved) =>
           void handleResolveAnnotation(id, resolved)
         }
@@ -340,35 +449,58 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       >
         {renderBlockBody(block, {
           threadId,
+          themeMode: activeTheme.mode,
+          themeVars: activeTheme.vars,
           annotations: blockNotes,
           onToggleChecklist: (itemId, status) =>
             void handleToggleChecklist(block.id, itemId, status),
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
           onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
           onProposeToChat: (text) => handleInsertToComposer(text),
-          onAnnotate: (anchor) => setComposing({ blockId: block.id, anchor }),
+          onAnnotate: (anchor) => openComposer(block.id, anchor),
           onAnnotateBlock: hasInternalNoteButton
-            ? () => setComposing({ blockId: block.id, anchor: { kind: "block" } })
+            ? () => openComposer(block.id, { kind: "block" })
             : undefined,
         })}
       </BlockShell>
     );
   }
 
+  const showSidebar =
+    annotationMode === "sidebar" &&
+    sidebarOpen &&
+    !isFullBleedHtml &&
+    doc.annotations.length > 0;
+
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
+    <div
+      data-scratchpad-root={themeId}
+      style={rootStyle}
+      className="flex h-full flex-col overflow-hidden bg-background text-foreground"
+    >
       {/* Header bar */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card/60 px-3 py-2">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/80 px-3 py-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h2 className="truncate text-sm font-semibold text-foreground">
               {doc.title}
             </h2>
             {unresolvedCount > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+              <button
+                type="button"
+                onClick={() => {
+                  if (annotationMode === "sidebar") {
+                    setSidebarOpen((v) => !v);
+                  } else {
+                    cycleAnnotationMode();
+                  }
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary transition hover:bg-primary/25"
+                title="Toggle notes sidebar"
+              >
                 <Icon name="MessageSquare" className="size-3" />
                 {unresolvedCount} {unresolvedCount === 1 ? "note" : "notes"}
-              </span>
+              </button>
             )}
           </div>
           {doc.subtitle && (
@@ -378,45 +510,84 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {resolvedCount > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1">
+          {/* Theme cycle button */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            aria-label={`Theme: ${activeTheme.label} (click to switch)`}
+            onClick={cycleTheme}
+          >
+            <Icon
+              name={activeTheme.mode === "light" ? "Sun" : "Moon"}
+              className="size-3.5"
+            />
+            <span className="hidden sm:inline">{activeTheme.label}</span>
+          </Button>
+
+          {/* Annotation display mode cycle button */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            aria-label={`Notes layout: ${ANNOTATION_MODE_LABELS[annotationMode]} (click to switch)`}
+            onClick={cycleAnnotationMode}
+          >
+            <Icon
+              name={
+                annotationMode === "sidebar"
+                  ? "PanelRight"
+                  : annotationMode === "popover"
+                    ? "MessageSquare"
+                    : "List"
+              }
+              className="size-3.5"
+            />
+            <span className="hidden md:inline">
+              {ANNOTATION_MODE_LABELS[annotationMode]}
+            </span>
+          </Button>
+
+          {annotationMode !== "sidebar" && resolvedCount > 0 && (
             <Button
               type="button"
               variant={showResolved ? "secondary" : "ghost"}
               size="sm"
               className="h-7 px-2 text-xs"
-              onClick={() => setShowResolved((v) => !v)}
               aria-label="Toggle resolved notes"
+              onClick={() => setShowResolved((v) => !v)}
             >
-              {showResolved ? "Hide resolved" : `Resolved (${resolvedCount})`}
+              {showResolved ? "Hide done" : `Done (${resolvedCount})`}
             </Button>
           )}
-          {unresolvedCount > 0 && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 gap-1 px-2 text-xs"
-                aria-label="Insert unresolved notes into composer"
-                onClick={() => handleInsertToComposer()}
-              >
-                <Icon name="CornerDownLeft" className="size-3" />
-                Insert
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="h-7 gap-1 px-2.5 text-xs"
-                disabled={sending}
-                aria-label="Send unresolved notes to agent now"
-                onClick={() => void handleSendToAgent()}
-              >
-                <Icon name="Send" className="size-3" />
-                Send
-              </Button>
-            </>
-          )}
+
+          {/* Always-visible Insert & Send actions */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs"
+            aria-label="Insert scratchpad notes & edits into composer"
+            onClick={() => handleInsertToComposer()}
+          >
+            <Icon name="CornerDownLeft" className="size-3" />
+            Insert
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 px-2.5 text-xs"
+            disabled={sending}
+            aria-label="Send scratchpad notes & edits to agent now"
+            onClick={() => void handleSendToAgent()}
+          >
+            <Icon name="Send" className="size-3" />
+            Send{unresolvedCount > 0 ? ` (${unresolvedCount})` : ""}
+          </Button>
+
           <Button
             type="button"
             variant="ghost"
@@ -430,105 +601,142 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         </div>
       </header>
 
-      {/* Body */}
-      {isFullBleedHtml && doc.blocks[0].type === "html" ? (
-        <div className="min-h-0 flex-1">
-          <HtmlBlock
-            block={doc.blocks[0]}
-            fullBleed
-            onUpdateState={(state) =>
-              void handleUpdateHtmlState(doc.blocks[0].id, state)
+      {/* Main area + optional Plannotator-style Notes Sidebar */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {isFullBleedHtml && doc.blocks[0].type === "html" ? (
+          <div className="min-h-0 flex-1">
+            <HtmlBlock
+              block={doc.blocks[0]}
+              fullBleed
+              themeVars={activeTheme.vars}
+              onUpdateState={(state) =>
+                void handleUpdateHtmlState(doc.blocks[0].id, state)
+              }
+              onProposeToChat={(text) => handleInsertToComposer(text)}
+            />
+          </div>
+        ) : doc.layout ? (
+          <div
+            ref={scrollContainerRef}
+            className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-4"
+          >
+            <HtmlLayoutRenderer
+              layout={doc.layout}
+              scopeId={threadId}
+              renderBlock={(blockId, { framed }) => {
+                const block = blocksById.get(blockId);
+                if (!block) return null;
+                return renderMountedBlock(block, framed ? "card" : "compact");
+              }}
+              onAnnotateCanvas={(anchor, point) =>
+                openComposer("__canvas__", anchor, point)
+              }
+            />
+
+            {annotationMode === "inline" &&
+              canvasAnnotations.some((a) => showResolved || !a.resolved) && (
+                <section className="overflow-hidden rounded-lg border border-border bg-card">
+                  <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                    Canvas notes
+                  </div>
+                  <div className="p-2">
+                    <AnnotationThread
+                      threadId={threadId}
+                      scopeLabel="Canvas"
+                      annotations={canvasAnnotations}
+                      showResolved={showResolved}
+                      onResolve={(id, resolved) =>
+                        void handleResolveAnnotation(id, resolved)
+                      }
+                      onDelete={(id) => void handleDeleteAnnotation(id)}
+                    />
+                  </div>
+                </section>
+              )}
+
+            {unplacedBlocks.length > 0 && (
+              <div className="space-y-3 border-t border-border/50 pt-3">
+                {unplacedBlocks.map((block) =>
+                  renderMountedBlock(block, "card"),
+                )}
+              </div>
+            )}
+
+            {annotationMode === "inline" && hasVisibleOrphans && (
+              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
+                <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                  Notes from removed blocks
+                </div>
+                <div className="p-2">
+                  <AnnotationThread
+                    threadId={threadId}
+                    scopeLabel="Removed block"
+                    annotations={orphanedAnnotations}
+                    showResolved={showResolved}
+                    onResolve={(id, resolved) =>
+                      void handleResolveAnnotation(id, resolved)
+                    }
+                    onDelete={(id) => void handleDeleteAnnotation(id)}
+                  />
+                </div>
+              </section>
+            )}
+          </div>
+        ) : (
+          <div
+            ref={scrollContainerRef}
+            className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3"
+          >
+            {doc.blocks.map((block) => renderMountedBlock(block, "card"))}
+
+            {annotationMode === "inline" && hasVisibleOrphans && (
+              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
+                <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                  Notes from removed blocks
+                </div>
+                <div className="p-2">
+                  <AnnotationThread
+                    threadId={threadId}
+                    scopeLabel="Removed block"
+                    annotations={orphanedAnnotations}
+                    showResolved={showResolved}
+                    onResolve={(id, resolved) =>
+                      void handleResolveAnnotation(id, resolved)
+                    }
+                    onDelete={(id) => void handleDeleteAnnotation(id)}
+                  />
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {showSidebar && (
+          <NotesSidebar
+            blocks={doc.blocks}
+            annotations={doc.annotations}
+            showResolved={showResolved}
+            onToggleShowResolved={() => setShowResolved((v) => !v)}
+            onResolve={(id, resolved) =>
+              void handleResolveAnnotation(id, resolved)
             }
-            onProposeToChat={(text) => handleInsertToComposer(text)}
+            onDelete={(id) => void handleDeleteAnnotation(id)}
+            onJumpToBlock={handleJumpToBlock}
+            onClose={() => setSidebarOpen(false)}
           />
-        </div>
-      ) : doc.layout ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-4">
-          <HtmlLayoutRenderer
-            layout={doc.layout}
-            scopeId={threadId}
-            renderBlock={(blockId, { framed }) => {
-              const block = blocksById.get(blockId);
-              if (!block) return null;
-              return renderMountedBlock(block, framed ? "card" : "compact");
-            }}
-            onAnnotateCanvas={(anchor) =>
-              setComposing({ blockId: "__canvas__", anchor })
-            }
-          />
+        )}
+      </div>
 
-          {(canvasAnnotations.some((a) => showResolved || !a.resolved) ||
-            composing?.blockId === "__canvas__") && (
-            <section className="overflow-hidden rounded-lg border border-border bg-card">
-              <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
-                Canvas notes
-              </div>
-              <AnnotationThread
-                threadId={threadId}
-                scopeLabel="Canvas"
-                annotations={canvasAnnotations}
-                showResolved={showResolved}
-                composingAnchor={
-                  composing?.blockId === "__canvas__" ? composing.anchor : null
-                }
-                onCancelCompose={() => setComposing(null)}
-                onSubmitCompose={(body, anchor, images) =>
-                  handleAddAnnotation("__canvas__", body, anchor, images)
-                }
-                onResolve={(id, resolved) =>
-                  void handleResolveAnnotation(id, resolved)
-                }
-                onDelete={(id) => void handleDeleteAnnotation(id)}
-              />
-            </section>
-          )}
-
-          {unplacedBlocks.length > 0 && (
-            <div className="space-y-3 border-t border-border/50 pt-3">
-              {unplacedBlocks.map((block) => renderMountedBlock(block, "card"))}
-            </div>
-          )}
-
-          {hasVisibleOrphans && (
-            <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
-              <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
-                Notes from removed blocks
-              </div>
-              <AnnotationThread
-                threadId={threadId}
-                scopeLabel="Removed block"
-                annotations={orphanedAnnotations}
-                showResolved={showResolved}
-                onResolve={(id, resolved) =>
-                  void handleResolveAnnotation(id, resolved)
-                }
-                onDelete={(id) => void handleDeleteAnnotation(id)}
-              />
-            </section>
-          )}
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
-          {doc.blocks.map((block) => renderMountedBlock(block, "card"))}
-
-          {hasVisibleOrphans && (
-            <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
-              <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
-                Notes from removed blocks
-              </div>
-              <AnnotationThread
-                threadId={threadId}
-                scopeLabel="Removed block"
-                annotations={orphanedAnnotations}
-                showResolved={showResolved}
-                onResolve={(id, resolved) =>
-                  void handleResolveAnnotation(id, resolved)
-                }
-                onDelete={(id) => void handleDeleteAnnotation(id)}
-              />
-            </section>
-          )}
-        </div>
+      {/* Anchored floating note composer — never jumps to the bottom of the page */}
+      {composeReq && (
+        <FloatingNoteComposer
+          threadId={threadId}
+          request={composeReq}
+          onCancel={() => setComposeReq(null)}
+          onSubmit={(body, anchor, images) =>
+            handleAddAnnotation(composeReq.blockId, body, anchor, images)
+          }
+        />
       )}
     </div>
   );
@@ -538,6 +746,8 @@ function renderBlockBody(
   block: ScratchpadBlock,
   handlers: {
     threadId: string;
+    themeMode: "light" | "dark" | "inherit";
+    themeVars: Record<string, string>;
     annotations: ScratchpadDocument["annotations"];
     onToggleChecklist: (itemId: string, status: ChecklistStatus) => void;
     onUpdateDecision: (patch: {
@@ -582,6 +792,7 @@ function renderBlockBody(
         <CodeBlock
           threadId={handlers.threadId}
           block={block}
+          themeMode={handlers.themeMode}
           onAnnotate={handlers.onAnnotate}
         />
       );
@@ -613,6 +824,7 @@ function renderBlockBody(
       return (
         <HtmlBlock
           block={block}
+          themeVars={handlers.themeVars}
           onUpdateState={handlers.onUpdateHtmlState}
           onProposeToChat={handlers.onProposeToChat}
         />

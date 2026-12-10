@@ -126,7 +126,10 @@ interface HtmlLayoutRendererProps {
     blockId: string,
     opts: { framed: boolean },
   ) => ReactNode;
-  onAnnotateCanvas: (anchor: AnnotationAnchor) => void;
+  onAnnotateCanvas: (
+    anchor: AnnotationAnchor,
+    point?: { x: number; y: number },
+  ) => void;
 }
 
 export function extractReferencedBlockIds(layout: string): Set<string> {
@@ -147,7 +150,10 @@ export function HtmlLayoutRenderer({
   onAnnotateCanvas,
 }: HtmlLayoutRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [selectedQuote, setSelectedQuote] = useState<string | null>(null);
+  const [selectionInfo, setSelectionInfo] = useState<{
+    quote: string;
+    point: { x: number; y: number };
+  } | null>(null);
 
   const safeScopeId = scopeId.replace(/[^a-zA-Z0-9_-]/g, "");
 
@@ -258,13 +264,13 @@ export function HtmlLayoutRenderer({
 
   function captureSelection() {
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !containerRef.current) {
-      setSelectedQuote(null);
+    if (!sel || sel.isCollapsed || !containerRef.current || sel.rangeCount === 0) {
+      setSelectionInfo(null);
       return;
     }
     const anchorNode = sel.anchorNode;
     if (!anchorNode || !containerRef.current.contains(anchorNode)) {
-      setSelectedQuote(null);
+      setSelectionInfo(null);
       return;
     }
     // Let blocks handle their own selections (e.g. markdown/code blocks)
@@ -273,14 +279,21 @@ export function HtmlLayoutRenderer({
         ? (anchorNode as Element)
         : anchorNode.parentElement;
     if (parentEl?.closest("[data-scratchpad-block]")) {
-      setSelectedQuote(null);
+      setSelectionInfo(null);
       return;
     }
     const text = sel.toString().trim();
     if (text.length >= 2) {
-      setSelectedQuote(text.slice(0, 500));
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      setSelectionInfo({
+        quote: text.slice(0, 500),
+        point: {
+          x: rect.left + rect.width / 2,
+          y: rect.bottom,
+        },
+      });
     } else {
-      setSelectedQuote(null);
+      setSelectionInfo(null);
     }
   }
 
@@ -294,21 +307,33 @@ export function HtmlLayoutRenderer({
     >
       {parsed.scopedCss && <style>{parsed.scopedCss}</style>}
 
-      {selectedQuote && (
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-md border border-primary/40 bg-card/95 px-2.5 py-1.5 text-xs shadow-sm backdrop-blur-xs">
-          <span className="truncate text-muted-foreground">
-            “{selectedQuote.slice(0, 90)}
-            {selectedQuote.length > 90 ? "…" : ""}”
-          </span>
+      {selectionInfo && (
+        <div
+          style={{
+            position: "fixed",
+            left: Math.max(
+              12,
+              Math.min(
+                (typeof window !== "undefined" ? window.innerWidth : 1200) - 240,
+                selectionInfo.point.x - 90,
+              ),
+            ),
+            top: Math.max(12, selectionInfo.point.y + 8),
+            zIndex: 45,
+          }}
+          className="flex items-center gap-1.5 rounded-md border border-primary/50 bg-card px-2 py-1 text-xs shadow-lg"
+        >
           <Button
             type="button"
             size="sm"
             variant="secondary"
             className="h-6 shrink-0 gap-1 px-2 text-[11px]"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
-              onAnnotateCanvas({ kind: "quote", quote: selectedQuote });
-              setSelectedQuote(null);
+              const info = selectionInfo;
+              setSelectionInfo(null);
               window.getSelection()?.removeAllRanges();
+              onAnnotateCanvas({ kind: "quote", quote: info.quote }, info.point);
             }}
           >
             <Icon name="MessageSquarePlus" className="size-3" />

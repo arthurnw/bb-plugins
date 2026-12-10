@@ -6,7 +6,7 @@ import type { ScratchpadBlock } from "@/lib/schema";
 type ChartBlockData = Extract<ScratchpadBlock, { type: "chart" }>;
 
 const SERIES_COLORS = [
-  "var(--primary)",
+  "var(--chart-1, var(--primary))",
   "var(--chart-2, #10b981)",
   "var(--chart-3, #f59e0b)",
   "var(--chart-4, #8b5cf6)",

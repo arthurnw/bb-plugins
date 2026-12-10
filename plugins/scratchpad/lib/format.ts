@@ -60,13 +60,20 @@ export function formatAnnotationsForChat(
     }
   }
 
-  // Include interactive selections if there are any notable ones
+  // Include interactive selections and checklist status
   for (const block of doc.blocks) {
     if (block.type === "decision" && block.selectedOptionId) {
       const opt = block.options.find((o) => o.id === block.selectedOptionId);
       if (opt) {
         lines.push(
           `- [${blockLabel(block, block.id)}] Selected option: ${opt.name}`,
+        );
+      }
+    } else if (block.type === "checklist" && notes.length === 0) {
+      const done = block.items.filter((i) => i.status === "done");
+      if (done.length > 0) {
+        lines.push(
+          `- [${blockLabel(block, block.id)}] Checked done (${done.length}/${block.items.length}): ${done.map((i) => i.title).join("; ")}`,
         );
       }
     }

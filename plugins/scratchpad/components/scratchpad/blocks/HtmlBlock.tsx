@@ -8,6 +8,7 @@ type HtmlBlockData = Extract<ScratchpadBlock, { type: "html" }>;
 interface HtmlBlockProps {
   block: HtmlBlockData;
   fullBleed?: boolean;
+  themeVars?: Record<string, string>;
   onUpdateState: (patch: Record<string, unknown>) => void;
   onProposeToChat: (text: string) => void;
 }
@@ -30,11 +31,11 @@ const THEME_VARS = [
   "--ring",
 ];
 
-function collectThemeCss(): string {
+function collectThemeCss(overrideVars?: Record<string, string>): string {
   const styles = getComputedStyle(document.documentElement);
   const decls: string[] = [];
   for (const name of THEME_VARS) {
-    const val = styles.getPropertyValue(name).trim();
+    const val = overrideVars?.[name] ?? styles.getPropertyValue(name).trim();
     if (val) decls.push(`${name}: ${val};`);
   }
   return `:root { ${decls.join(" ")} }`;
@@ -126,6 +127,7 @@ html, body {
 export function HtmlBlock({
   block,
   fullBleed = false,
+  themeVars,
   onUpdateState,
   onProposeToChat,
 }: HtmlBlockProps) {
@@ -135,17 +137,17 @@ export function HtmlBlock({
   );
   const [pendingProposal, setPendingProposal] = useState<string | null>(null);
 
+  const themeKey = themeVars ? JSON.stringify(themeVars) : "";
   const srcdoc = useMemo(
     () =>
       buildSrcdoc(
         block.html,
         block.state ?? {},
         block.id,
-        collectThemeCss(),
+        collectThemeCss(themeVars),
       ),
-    // Intentionally rebuild only when html or block id changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [block.html, block.id],
+    [block.html, block.id, themeKey],
   );
 
   useEffect(() => {

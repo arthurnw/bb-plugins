@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { blockLabel } from "@/lib/format";
@@ -9,19 +9,19 @@ import type {
 } from "@/lib/schema";
 import { AnnotationThread } from "./AnnotationThread";
 
+export type AnnotationDisplayMode = "sidebar" | "inline" | "popover";
+
 interface BlockShellProps {
   threadId: string;
   block: ScratchpadBlock;
   annotations: ScratchpadAnnotation[];
   showResolved: boolean;
-  composingAnchor: AnnotationAnchor | null;
-  onStartAnnotate: (anchor?: AnnotationAnchor) => void;
-  onCancelAnnotate: () => void;
-  onSubmitAnnotate: (
-    body: string,
+  annotationMode: AnnotationDisplayMode;
+  onStartAnnotate: (
     anchor?: AnnotationAnchor,
-    images?: string[],
-  ) => Promise<void>;
+    point?: { x: number; y: number },
+  ) => void;
+  onOpenSidebar?: () => void;
   onResolveAnnotation: (annotationId: string, resolved: boolean) => void;
   onDeleteAnnotation: (annotationId: string) => void;
   headerActions?: ReactNode;
@@ -37,10 +37,9 @@ export function BlockShell({
   block,
   annotations,
   showResolved,
-  composingAnchor,
+  annotationMode,
   onStartAnnotate,
-  onCancelAnnotate,
-  onSubmitAnnotate,
+  onOpenSidebar,
   onResolveAnnotation,
   onDeleteAnnotation,
   headerActions,
@@ -49,16 +48,73 @@ export function BlockShell({
   hasInternalNoteButton = false,
   children,
 }: BlockShellProps) {
+  const [popoverOpen, setPopoverOpen] = useState(false);
+
   const unresolvedCount = annotations.filter((a) => !a.resolved).length;
   const scopeLabel = blockLabel(block, block.id);
 
+  const badgeButton =
+    unresolvedCount > 0 ? (
+      <button
+        type="button"
+        onClick={() => {
+          if (annotationMode === "popover") {
+            setPopoverOpen((v) => !v);
+          } else if (annotationMode === "sidebar") {
+            onOpenSidebar?.();
+          }
+        }}
+        className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary transition hover:bg-primary/25"
+        title={
+          annotationMode === "popover"
+            ? "Toggle notes popover"
+            : annotationMode === "sidebar"
+              ? "Show in notes sidebar"
+              : `${unresolvedCount} open note(s)`
+        }
+      >
+        <Icon name="MessageSquare" className="size-2.5" />
+        {unresolvedCount}
+      </button>
+    ) : null;
+
+  const popoverOverlay =
+    annotationMode === "popover" && popoverOpen ? (
+      <div className="relative z-20 mt-1.5">
+        <div className="rounded-lg border border-border bg-card shadow-lg">
+          <div className="flex items-center justify-between border-b border-border/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+            <span>Notes on {scopeLabel}</span>
+            <button
+              type="button"
+              onClick={() => setPopoverOpen(false)}
+              className="hover:text-foreground"
+            >
+              <Icon name="X" className="size-3" />
+            </button>
+          </div>
+          <div className="p-2">
+            <AnnotationThread
+              threadId={threadId}
+              scopeLabel={scopeLabel}
+              annotations={annotations}
+              showResolved={showResolved}
+              onResolve={onResolveAnnotation}
+              onDelete={onDeleteAnnotation}
+            />
+          </div>
+        </div>
+      </div>
+    ) : null;
+
   if (variant === "compact") {
-    const showTopRow = Boolean(block.title || unresolvedCount > 0 || headerActions);
+    const showTopRow = Boolean(
+      block.title || unresolvedCount > 0 || headerActions,
+    );
 
     return (
       <section
         data-scratchpad-block={block.id}
-        className="group/block relative rounded-md"
+        className="group/block relative rounded-md transition-shadow"
       >
         {showTopRow && (
           <div className="mb-1 flex items-center justify-between gap-2">
@@ -68,12 +124,7 @@ export function BlockShell({
                   {block.title}
                 </h3>
               )}
-              {unresolvedCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                  <Icon name="MessageSquare" className="size-2.5" />
-                  {unresolvedCount}
-                </span>
-              )}
+              {badgeButton}
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {headerActions}
@@ -84,7 +135,12 @@ export function BlockShell({
                   size="sm"
                   className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground opacity-60 transition-opacity hover:text-foreground group-hover/block:opacity-100"
                   aria-label="Add note to this block"
-                  onClick={() => onStartAnnotate({ kind: "block" })}
+                  onClick={(e) =>
+                    onStartAnnotate(
+                      { kind: "block" },
+                      { x: e.clientX, y: e.clientY },
+                    )
+                  }
                 >
                   <Icon name="MessageSquarePlus" className="size-3" />
                   <span>Note</span>
@@ -104,7 +160,6 @@ export function BlockShell({
           {children}
         </div>
 
-        {/* Non-overlapping footer note trigger for untitled blocks without their own toolbar */}
         {!showTopRow && !hasInternalNoteButton && (
           <div className="mt-1 flex justify-end opacity-0 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100">
             <Button
@@ -113,7 +168,12 @@ export function BlockShell({
               size="sm"
               className="h-5 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
               aria-label={`Add note to ${scopeLabel}`}
-              onClick={() => onStartAnnotate({ kind: "block" })}
+              onClick={(e) =>
+                onStartAnnotate(
+                  { kind: "block" },
+                  { x: e.clientX, y: e.clientY },
+                )
+              }
             >
               <Icon name="MessageSquarePlus" className="size-3" />
               <span>Note</span>
@@ -121,17 +181,18 @@ export function BlockShell({
           </div>
         )}
 
-        <AnnotationThread
-          threadId={threadId}
-          scopeLabel={scopeLabel}
-          annotations={annotations}
-          showResolved={showResolved}
-          onResolve={onResolveAnnotation}
-          onDelete={onDeleteAnnotation}
-          composingAnchor={composingAnchor}
-          onCancelCompose={onCancelAnnotate}
-          onSubmitCompose={onSubmitAnnotate}
-        />
+        {popoverOverlay}
+
+        {annotationMode === "inline" && (
+          <AnnotationThread
+            threadId={threadId}
+            scopeLabel={scopeLabel}
+            annotations={annotations}
+            showResolved={showResolved}
+            onResolve={onResolveAnnotation}
+            onDelete={onDeleteAnnotation}
+          />
+        )}
       </section>
     );
   }
@@ -139,7 +200,7 @@ export function BlockShell({
   return (
     <section
       data-scratchpad-block={block.id}
-      className="group/block overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-2xs"
+      className="group/block overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-shadow"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
@@ -152,12 +213,7 @@ export function BlockShell({
               {block.type}
             </span>
           )}
-          {unresolvedCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-              <Icon name="MessageSquare" className="size-2.5" />
-              {unresolvedCount}
-            </span>
-          )}
+          {badgeButton}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {headerActions}
@@ -167,7 +223,12 @@ export function BlockShell({
             size="sm"
             className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground opacity-60 transition-opacity hover:text-foreground group-hover/block:opacity-100"
             aria-label="Add note to this block"
-            onClick={() => onStartAnnotate({ kind: "block" })}
+            onClick={(e) =>
+              onStartAnnotate(
+                { kind: "block" },
+                { x: e.clientX, y: e.clientY },
+              )
+            }
           >
             <Icon name="MessageSquarePlus" className="size-3" />
             <span className="hidden sm:inline">Note</span>
@@ -177,19 +238,20 @@ export function BlockShell({
 
       <div className={flushBody ? "" : "p-3"}>{children}</div>
 
-      <div className="px-3 pb-2">
-        <AnnotationThread
-          threadId={threadId}
-          scopeLabel={scopeLabel}
-          annotations={annotations}
-          showResolved={showResolved}
-          onResolve={onResolveAnnotation}
-          onDelete={onDeleteAnnotation}
-          composingAnchor={composingAnchor}
-          onCancelCompose={onCancelAnnotate}
-          onSubmitCompose={onSubmitAnnotate}
-        />
-      </div>
+      {popoverOverlay && <div className="px-3 pb-2">{popoverOverlay}</div>}
+
+      {annotationMode === "inline" && (
+        <div className="px-3 pb-2">
+          <AnnotationThread
+            threadId={threadId}
+            scopeLabel={scopeLabel}
+            annotations={annotations}
+            showResolved={showResolved}
+            onResolve={onResolveAnnotation}
+            onDelete={onDeleteAnnotation}
+          />
+        </div>
+      )}
     </section>
   );
 }

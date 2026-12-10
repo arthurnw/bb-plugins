@@ -17,10 +17,16 @@ type CodeBlockData = Extract<ScratchpadBlock, { type: "code" }>;
 interface CodeBlockProps {
   threadId: string;
   block: CodeBlockData;
+  themeMode?: "light" | "dark" | "inherit";
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }
 
-export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
+export function CodeBlock({
+  threadId,
+  block,
+  themeMode = "inherit",
+  onAnnotate,
+}: CodeBlockProps) {
   const rpc = useRpc<typeof rpcContract>();
   const codeTheme = useCodeTheme();
 
@@ -79,10 +85,13 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
     [virtualPath, content],
   );
 
+  const effectiveMode =
+    themeMode === "inherit" ? codeTheme.mode : themeMode;
+
   const options = useMemo(
     () => ({
-      theme: codeTheme.name as never,
-      themeType: codeTheme.mode,
+      theme: (effectiveMode === "light" ? "github-light" : codeTheme.name) as never,
+      themeType: effectiveMode,
       overflow: "scroll" as const,
       disableFileHeader: true,
       enableLineSelection: true,
@@ -90,7 +99,7 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
         setSelectedRange(range);
       },
     }),
-    [codeTheme.name, codeTheme.mode],
+    [codeTheme.name, effectiveMode],
   );
 
   // Convert Pierre's 1-based snippet line numbers to real file line numbers
