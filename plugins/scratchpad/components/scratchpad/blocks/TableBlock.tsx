@@ -1,0 +1,183 @@
+import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
+import type { AnnotationAnchor, ScratchpadBlock } from "@/lib/schema";
+
+type TableBlockData = Extract<ScratchpadBlock, { type: "table" }>;
+
+interface TableBlockProps {
+  block: TableBlockData;
+  onAnnotate: (anchor: AnnotationAnchor) => void;
+}
+
+export function TableBlock({ block, onAnnotate }: TableBlockProps) {
+  const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
+  const searchable = block.searchable ?? block.rows.length > 8;
+  const sortable = block.sortable ?? true;
+
+  const indexedRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = block.rows
+      .map((row, originalIndex) => ({ row, originalIndex }))
+      .filter(({ row }) => {
+        if (!q) return true;
+        return block.columns.some((col) => {
+          const val = row[col.key];
+          return val !== null && val !== undefined && String(val).toLowerCase().includes(q);
+        });
+      });
+
+    if (!sortKey) return filtered;
+    return [...filtered].sort((a, b) => {
+      const av = a.row[sortKey];
+      const bv = b.row[sortKey];
+      if (av === bv) return 0;
+      if (av === null || av === undefined) return 1;
+      if (bv === null || bv === undefined) return -1;
+      const cmp =
+        typeof av === "number" && typeof bv === "number"
+          ? av - bv
+          : String(av).localeCompare(String(bv), undefined, { numeric: true });
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  }, [block.columns, block.rows, query, sortKey, sortDir]);
+
+  function toggleSort(key: string) {
+    if (!sortable) return;
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      {searchable && (
+        <div className="flex items-center gap-2">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter rows…"
+            className="h-7 text-xs"
+          />
+          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+            {indexedRows.length}/{block.rows.length}
+          </span>
+        </div>
+      )}
+
+      <div className="overflow-x-auto rounded-md border border-border/60">
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-border/60 bg-muted/40">
+              {block.columns.map((col) => (
+                <th
+                  key={col.key}
+                  className={`px-2.5 py-1.5 font-medium text-muted-foreground ${
+                    col.align === "right"
+                      ? "text-right"
+                      : col.align === "center"
+                        ? "text-center"
+                        : "text-left"
+                  }`}
+                >
+                  {sortable ? (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 hover:text-foreground"
+                      onClick={() => toggleSort(col.key)}
+                    >
+                      <span>{col.label}</span>
+                      {sortKey === col.key && (
+                        <Icon
+                          name={sortDir === "asc" ? "ArrowUp" : "ArrowDown"}
+                          className="size-3"
+                        />
+                      )}
+                    </button>
+                  ) : (
+                    col.label
+                  )}
+                </th>
+              ))}
+              <th className="w-8 px-1" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/40">
+            {indexedRows.map(({ row, originalIndex }) => {
+              const firstVal = row[block.columns[0]?.key];
+              const rowLabel =
+                firstVal !== null && firstVal !== undefined
+                  ? String(firstVal).slice(0, 60)
+                  : undefined;
+              return (
+                <tr
+                  key={originalIndex}
+                  className="group hover:bg-muted/30"
+                >
+                  {block.columns.map((col) => {
+                    const val = row[col.key];
+                    return (
+                      <td
+                        key={col.key}
+                        className={`px-2.5 py-1.5 text-foreground ${
+                          col.align === "right"
+                            ? "text-right tabular-nums"
+                            : col.align === "center"
+                              ? "text-center"
+                              : "text-left"
+                        }`}
+                      >
+                        {val === null || val === undefined ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : typeof val === "boolean" ? (
+                          val ? "Yes" : "No"
+                        ) : (
+                          String(val)
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td className="px-1 text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                      aria-label="Note on this row"
+                      onClick={() =>
+                        onAnnotate({
+                          kind: "row",
+                          rowIndex: originalIndex,
+                          label: rowLabel,
+                        })
+                      }
+                    >
+                      <Icon name="MessageSquarePlus" className="size-3" />
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+            {indexedRows.length === 0 && (
+              <tr>
+                <td
+                  colSpan={block.columns.length + 1}
+                  className="px-3 py-4 text-center text-muted-foreground"
+                >
+                  No matching rows
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

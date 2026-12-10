@@ -36,6 +36,10 @@
       "source": "./plugins/permission-gate"
     },
     {
+      "name": "scratchpad",
+      "source": "./plugins/scratchpad"
+    },
+    {
       "name": "launcher",
       "source": "./plugins/launcher"
     },

@@ -1,0 +1,45 @@
+---
+name: scratchpad
+description: "Draw and maintain a persistent, interactive Scratchpad in the thread's side panel (plans, checklists, tables, decisions, charts, diagrams, code/diffs, images, or sandboxed HTML) and read user edits or annotations."
+---
+
+# Scratchpad
+
+Each BB thread has a persistent **Scratchpad** tab in its side panel. Use it for anything that benefits from living beside the conversation and updating in place — plans, task checklists, comparison matrices, charts, architecture diagrams, code/diff walkthroughs, images, or bespoke HTML widgets.
+
+Unlike chat messages, Scratchpad updates mutate in place without cluttering chat history. The user can check off items, adjust decision weights, pin notes on text/rows/images, or ignore it — there is no blocking review loop.
+
+## Tools
+
+- `scratchpad_set({ title?, subtitle?, blocks, clearAnnotations?, open? })` — create or replace the document. Preserves existing user annotations on surviving block IDs unless `clearAnnotations: true`.
+- `scratchpad_upsert_block({ block, title?, subtitle?, position?, afterBlockId?, open? })` — add or update one block by `id` without touching sibling blocks. Prefer this for incremental updates.
+- `scratchpad_remove_block({ blockId })` — remove a block by `id`.
+- `scratchpad_read({ includeRawJson? })` — inspect current state, user checklist toggles, decision weights/selection, HTML widget state, and user annotations.
+- `scratchpad_resolve_annotation({ annotationIds, resolved?, reply? })` — mark user annotations resolved once addressed.
+
+## Rules
+
+- **Use stable `id`s** on blocks and checklist/decision items so updates preserve user annotations and toggles.
+- **Prefer typed blocks** over `html` whenever one fits. Reach for `html` only for bespoke interactive visuals or layouts the typed blocks cannot express.
+- **When notified of unread annotations or user edits**, call `scratchpad_read` first, incorporate the feedback, and resolve addressed annotations with `scratchpad_resolve_annotation`.
+
+## Block types
+
+All blocks require `{ id, type }` and accept an optional `title`.
+
+1. `markdown`: `{ content, tone?: "default"|"info"|"success"|"warning"|"danger", collapsible?, collapsed? }`
+2. `checklist`: `{ items: [{ id, title, detail?, status: "todo"|"in_progress"|"done"|"blocked", files?, tag? }] }` *(two-way: user can toggle items)*
+3. `metrics`: `{ items: [{ label, value, unit?, delta?, tone?, sparkline?: number[] }], progress?: { value, max?, label? } }`
+4. `table`: `{ columns: [{ key, label, align? }], rows: [{ ... }], searchable?, sortable? }`
+5. `decision`: `{ criteria: [{ id, label, weight }], options: [{ id, name, summary?, scores: { [criterionId]: 0..10 }, pros?, cons? }], selectedOptionId? }` *(two-way: user adjusts weights & picks option)*
+6. `code`: `{ language?, content? }` OR `{ path, from?, to?, highlight?: [start, end] }` (loads from workspace, `$BB_THREAD_STORAGE`, or `/tmp`)
+7. `diff`: `{ path, patch, view?: "unified"|"split" }`
+8. `chart`: `{ chartType: "bar"|"line"|"area"|"pie"|"scatter", data: [{ ... }], xKey, series: [{ key, label? }], unit?, height? }`
+9. `diagram`: `{ mermaid, caption?, details?: { [nodeId]: string } }`
+10. `image`: `{ src, alt?, caption? }` (`src` may be a workspace/storage/`/tmp` path, `https://`, or `data:image/`; user can drop spatial pin notes on it)
+11. `html`: `{ html, height?, fullBleed?: boolean, state?: {} }` — sandboxed iframe with BB theme CSS variables injected (`--background`, `--foreground`, `--primary`, `--border`, etc.) and `window.scratchpad.{getState(), setState(patch), proposeToChat(text)}`. Set `fullBleed: true` on a single `html` block to take the entire side-panel viewport.
+
+## CLI
+
+- `bb scratchpad show [--thread <id>] [--json]`
+- `bb scratchpad clear [--thread <id>]`

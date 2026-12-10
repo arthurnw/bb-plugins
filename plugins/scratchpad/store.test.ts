@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import Database from "better-sqlite3";
+import {
+  formatAnnotationsForChat,
+  summarizeDocumentForAgent,
+} from "./lib/format.ts";
+import { MIGRATIONS, ScratchpadStore } from "./lib/store.ts";
+
+function createStore() {
+  const db = new Database(":memory:");
+  for (const sql of MIGRATIONS) {
+    db.exec(sql);
+  }
+  return new ScratchpadStore(db);
+}
+
+describe("ScratchpadStore", () => {
+  it("creates, reads, and incrementally updates blocks while preserving annotations", () => {
+    const store = createStore();
+
+    const doc1 = store.setDoc("thr_1", {
+      title: "Auth migration plan",
+      subtitle: "Phase 1",
+      blocks: [
+        {
+          id: "intro",
+          type: "markdown",
+          title: "Overview",
+          content: "Move session cookies to signed JWTs.",
+        },
+        {
+          id: "tasks",
+          type: "checklist",
+          title: "Steps",
+          items: [
+            { id: "t1", title: "Add key rotation", status: "todo" },
+            { id: "t2", title: "Update middleware", status: "in_progress" },
+          ],
+        },
+      ],
+    });
+
+    assert.equal(doc1.revision, 1);
+    assert.equal(doc1.blocks.length, 2);
+    assert.equal(store.getAmbientHint("thr_1"), null);
+
+    // User adds a quote annotation and checks off an item
+    const doc2 = store.addAnnotation("thr_1", {
+      blockId: "intro",
+      anchor: { kind: "quote", quote: "signed JWTs" },
+      body: "Use short-lived tokens + refresh rotation.",
+    });
+    assert.equal(doc2.annotations.length, 1);
+    assert.equal(doc2.userMutatedSinceAgentRead, true);
+
+    const doc3 = store.toggleChecklistItem("thr_1", "tasks", "t1", "done");
+    const tasksBlock = doc3.blocks.find((b) => b.id === "tasks");
+    assert.equal(tasksBlock?.type, "checklist");
+    if (tasksBlock?.type === "checklist") {
+      assert.equal(tasksBlock.items[0].status, "done");
+    }
+
+    // Ambient hint should report both the annotation and user edits
+    const hint = store.getAmbientHint("thr_1");
+    assert.ok(hint?.includes("1 unresolved user annotation"));
+    assert.ok(hint?.includes("user edits since your last read"));
+
+    // Agent upserts a new block — existing annotation is preserved
+    const doc4 = store.upsertBlock("thr_1", {
+      block: {
+        id: "metrics",
+        type: "metrics",
+        items: [{ label: "Latency", value: 42, unit: "ms" }],
+      },
+      position: "start",
+    });
+    assert.equal(doc4.blocks[0].id, "metrics");
+    assert.equal(doc4.annotations.length, 1);
+    assert.equal(doc4.userMutatedSinceAgentRead, false);
+
+    // Agent reads & formats
+    const summary = summarizeDocumentForAgent(doc4);
+    assert.ok(summary.includes("Auth migration plan"));
+    assert.ok(summary.includes("signed JWTs"));
+    assert.ok(summary.includes("[done] (t1) Add key rotation"));
+
+    // Format for chat
+    const chatText = formatAnnotationsForChat(doc4, true);
+    assert.ok(chatText.includes("Use short-lived tokens + refresh rotation."));
+
+    // Resolve annotation clears ambient hint
+    const noteId = doc4.annotations[0].id;
+    store.resolveAnnotation("thr_1", noteId, true, true);
+    assert.equal(store.getAmbientHint("thr_1"), null);
+  });
+
+  it("updates decision weights and selected option", () => {
+    const store = createStore();
+    store.setDoc("thr_2", {
+      title: "DB choice",
+      blocks: [
+        {
+          id: "dec",
+          type: "decision",
+          criteria: [
+            { id: "ops", label: "Ops simplicity", weight: 5 },
+            { id: "scale", label: "Write scale", weight: 5 },
+          ],
+          options: [
+            { id: "sqlite", name: "SQLite", scores: { ops: 10, scale: 4 } },
+            { id: "pg", name: "Postgres", scores: { ops: 6, scale: 9 } },
+          ],
+        },
+      ],
+    });
+
+    const updated = store.updateDecision("thr_2", "dec", {
+      weights: { ops: 9 },
+      selectedOptionId: "sqlite",
+    });
+    const block = updated.blocks[0];
+    assert.equal(block.type, "decision");
+    if (block.type === "decision") {
+      assert.equal(block.criteria[0].weight, 9);
+      assert.equal(block.selectedOptionId, "sqlite");
+    }
+
+    const chatText = formatAnnotationsForChat(updated, true);
+    assert.ok(chatText.includes("Selected option: SQLite"));
+  });
+
+  it("deletes scratchpad on clear", () => {
+    const store = createStore();
+    store.setDoc("thr_3", {
+      blocks: [{ id: "m1", type: "markdown", content: "hi" }],
+    });
+    assert.ok(store.get("thr_3"));
+    assert.equal(store.delete("thr_3"), true);
+    assert.equal(store.get("thr_3"), null);
+  });
+});

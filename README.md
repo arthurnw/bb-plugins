@@ -12,6 +12,7 @@
 | [message-timestamps-lite](plugins/message-timestamps-lite) | Shows when you sent each message. |
 | [nav](plugins/nav) | Ctrl+H/J/K/L focus movement between panes, like vim-tmux-navigator, and Ctrl+N/P in pickers. |
 | [permission-gate](plugins/permission-gate) | Switches a Pi thread's permission-gate mode from the composer footer. |
+| [scratchpad](plugins/scratchpad) | Persistent, interactive side-panel scratchpad per thread with 11 typed blocks (plans, checklists, tables, decisions, charts, diagrams, code/diffs, images, sandboxed HTML) and non-blocking annotations. |
 | [launcher](plugins/launcher) | A floating new-thread composer with model presets, bots, project shortcuts, named Git worktrees, and thread handoff. |
 | [tailnet-preview](plugins/tailnet-preview) | Publishes dev servers over `tailscale serve` and opens them in the thread's in-app browser. |
 | [thread-cost](plugins/thread-cost) | Estimated API cost of each Pi, Claude Code, and Codex thread, shown in the composer footer. |
