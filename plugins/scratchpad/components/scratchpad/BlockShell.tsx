@@ -34,6 +34,8 @@ interface BlockShellProps {
   variant?: "card" | "compact";
   /** True when the block renders its own Note button in its internal toolbar */
   hasInternalNoteButton?: boolean;
+  /** Briefly highlights the block when the agent just updated it */
+  justUpdated?: boolean;
   children: ReactNode;
 }
 
@@ -52,6 +54,7 @@ export function BlockShell({
   flushBody = false,
   variant = "card",
   hasInternalNoteButton = false,
+  justUpdated = false,
   children,
 }: BlockShellProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -121,7 +124,9 @@ export function BlockShell({
     return (
       <section
         data-scratchpad-block={block.id}
-        className="group/block relative rounded-md transition-shadow"
+        className={`group/block relative rounded-lg transition-shadow ${
+          justUpdated ? "scratchpad-block-updated" : ""
+        }`}
       >
         {showTopRow && (
           <div className="mb-1 flex items-center justify-between gap-2">
@@ -208,7 +213,9 @@ export function BlockShell({
   return (
     <section
       data-scratchpad-block={block.id}
-      className="group/block overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-shadow"
+      className={`group/block overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-shadow ${
+        justUpdated ? "scratchpad-block-updated" : ""
+      }`}
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">

@@ -1,4 +1,22 @@
 import { useState } from "react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import type { ScratchpadBlock } from "@/lib/schema";
@@ -7,19 +25,67 @@ type ChartBlockData = Extract<ScratchpadBlock, { type: "chart" }>;
 
 const SERIES_COLORS = [
   "var(--chart-1, var(--primary))",
-  "var(--chart-2, #10b981)",
-  "var(--chart-3, #f59e0b)",
-  "var(--chart-4, #8b5cf6)",
-  "var(--chart-5, #ef4444)",
+  "var(--chart-2, #0d9488)",
+  "var(--chart-3, #d97706)",
+  "var(--chart-4, #db2777)",
+  "var(--chart-5, #0284c7)",
   "#06b6d4",
-  "#ec4899",
+  "#8b5cf6",
   "#84cc16",
 ];
+
+function formatCompactTick(v: unknown): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return String(v ?? "");
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (abs >= 1_000) return `${(v / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
 
 function toNum(v: string | number | undefined): number {
   if (typeof v === "number" && Number.isFinite(v)) return v;
   const parsed = Number(v);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+interface CustomTooltipProps {
+  active?: boolean;
+  label?: string | number;
+  payload?: Array<{
+    name?: string;
+    value?: string | number;
+    color?: string;
+    payload?: Record<string, unknown>;
+  }>;
+  unit?: string;
+}
+
+function ChartTooltipCard({ active, label, payload, unit }: CustomTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-border bg-card px-2.5 py-2 text-xs text-card-foreground shadow-md">
+      {label !== undefined && label !== "" && (
+        <div className="mb-1 font-medium text-foreground">{String(label)}</div>
+      )}
+      <div className="space-y-0.5">
+        {payload.map((entry, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <span
+                className="inline-block size-2 rounded-full"
+                style={{ backgroundColor: entry.color ?? SERIES_COLORS[idx % SERIES_COLORS.length] }}
+              />
+              <span>{entry.name}</span>
+            </span>
+            <span className="font-mono font-medium tabular-nums text-foreground">
+              {entry.value}
+              {unit ? ` ${unit}` : ""}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function ChartBlock({
@@ -30,9 +96,8 @@ export function ChartBlock({
   onAnnotateBlock?: () => void;
 }) {
   const [showTable, setShowTable] = useState(false);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const height = block.height ?? 220;
+  const height = block.height ?? 230;
   const rows = block.data;
 
   if (rows.length === 0) {
@@ -44,27 +109,28 @@ export function ChartBlock({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="rounded-lg border border-border/60 bg-card p-3.5 shadow-2xs space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-          {block.series.map((s, idx) => (
-            <span key={s.key} className="inline-flex items-center gap-1.5">
-              <span
-                className="inline-block size-2 rounded-full"
-                style={{
-                  backgroundColor: SERIES_COLORS[idx % SERIES_COLORS.length],
-                }}
-              />
-              <span>{s.label ?? s.key}</span>
-            </span>
-          ))}
+          {block.chartType !== "pie" &&
+            block.series.map((s, idx) => (
+              <span key={s.key} className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-block size-2 rounded-full"
+                  style={{
+                    backgroundColor: SERIES_COLORS[idx % SERIES_COLORS.length],
+                  }}
+                />
+                <span>{s.label ?? s.key}</span>
+              </span>
+            ))}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-[11px]"
+            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
             onClick={() => setShowTable((v) => !v)}
           >
             {showTable ? "Chart" : "Data"}
@@ -85,17 +151,17 @@ export function ChartBlock({
       </div>
 
       {showTable ? (
-        <div className="max-h-56 overflow-auto rounded border border-border/60">
+        <div className="max-h-56 overflow-auto rounded-md border border-border/60">
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr className="border-b border-border/60 bg-muted/40">
-                <th className="px-2 py-1 text-left font-medium text-muted-foreground">
+                <th className="px-2.5 py-1.5 text-left font-medium text-muted-foreground">
                   {block.xKey}
                 </th>
                 {block.series.map((s) => (
                   <th
                     key={s.key}
-                    className="px-2 py-1 text-right font-medium text-muted-foreground"
+                    className="px-2.5 py-1.5 text-right font-medium text-muted-foreground"
                   >
                     {s.label ?? s.key}
                   </th>
@@ -105,13 +171,13 @@ export function ChartBlock({
             <tbody className="divide-y divide-border/40">
               {rows.map((r, i) => (
                 <tr key={i}>
-                  <td className="px-2 py-1 text-foreground">
+                  <td className="px-2.5 py-1.5 text-foreground">
                     {String(r[block.xKey] ?? "")}
                   </td>
                   {block.series.map((s) => (
                     <td
                       key={s.key}
-                      className="px-2 py-1 text-right tabular-nums text-foreground"
+                      className="px-2.5 py-1.5 text-right font-mono tabular-nums text-foreground"
                     >
                       {String(r[s.key] ?? "")}
                       {block.unit ? ` ${block.unit}` : ""}
@@ -123,20 +189,19 @@ export function ChartBlock({
           </table>
         </div>
       ) : block.chartType === "pie" ? (
-        <PieChart block={block} height={height} />
+        <RechartsPie block={block} height={height} />
       ) : (
-        <CartesianChart
-          block={block}
-          height={height}
-          hoverIdx={hoverIdx}
-          onHover={setHoverIdx}
-        />
+        <div style={{ width: "100%", height }}>
+          <ResponsiveContainer width="100%" height="100%">
+            {renderCartesian(block)}
+          </ResponsiveContainer>
+        </div>
       )}
     </div>
   );
 }
 
-function PieChart({
+function RechartsPie({
   block,
   height,
 }: {
@@ -144,258 +209,175 @@ function PieChart({
   height: number;
 }) {
   const seriesKey = block.series[0]?.key ?? "value";
-  const values = block.data.map((r) => Math.max(0, toNum(r[seriesKey])));
-  const total = values.reduce((a, b) => a + b, 0) || 1;
-  const r = Math.min(height / 2 - 12, 84);
-  const cx = r + 12;
-  const cy = r + 12;
-
-  let angle = -Math.PI / 2;
-  const slices = block.data.map((row, idx) => {
-    const val = values[idx];
-    const frac = val / total;
-    const nextAngle = angle + frac * Math.PI * 2;
-    const x1 = cx + r * Math.cos(angle);
-    const y1 = cy + r * Math.sin(angle);
-    const x2 = cx + r * Math.cos(nextAngle);
-    const y2 = cy + r * Math.sin(nextAngle);
-    const largeArc = frac > 0.5 ? 1 : 0;
-    const d =
-      frac >= 0.9999
-        ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.01} ${cy - r} Z`
-        : `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
-    angle = nextAngle;
-    return {
-      d,
-      color: SERIES_COLORS[idx % SERIES_COLORS.length],
-      label: String(row[block.xKey] ?? idx),
-      value: val,
-      pct: Math.round(frac * 100),
-    };
-  });
+  const pieData = block.data.map((row, idx) => ({
+    name: String(row[block.xKey] ?? `Item ${idx + 1}`),
+    value: Math.max(0, toNum(row[seriesKey])),
+    color: SERIES_COLORS[idx % SERIES_COLORS.length],
+  }));
+  const total = pieData.reduce((sum, d) => sum + d.value, 0) || 1;
+  const chartSize = Math.min(height, 190);
 
   return (
-    <div className="flex flex-wrap items-center gap-4">
-      <svg
-        width={(r + 12) * 2}
-        height={(r + 12) * 2}
-        className="shrink-0"
-      >
-        {slices.map((s, i) => (
-          <path key={i} d={s.d} fill={s.color} opacity={0.9}>
-            <title>
-              {s.label}: {s.value}
-              {block.unit ? ` ${block.unit}` : ""} ({s.pct}%)
-            </title>
-          </path>
-        ))}
-      </svg>
-      <ul className="space-y-1 text-xs">
-        {slices.map((s, i) => (
-          <li key={i} className="flex items-center gap-2">
-            <span
-              className="inline-block size-2.5 shrink-0 rounded-xs"
-              style={{ backgroundColor: s.color }}
-            />
-            <span className="text-foreground">{s.label}</span>
-            <span className="font-mono text-muted-foreground tabular-nums">
-              {s.value}
-              {block.unit ? ` ${block.unit}` : ""} ({s.pct}%)
-            </span>
-          </li>
-        ))}
+    <div className="flex flex-wrap items-center gap-5">
+      <div style={{ width: chartSize, height: chartSize }} className="shrink-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={pieData}
+              dataKey="value"
+              nameKey="name"
+              cx="50%"
+              cy="50%"
+              innerRadius="52%"
+              outerRadius="86%"
+              paddingAngle={2}
+              stroke="var(--card)"
+              strokeWidth={2}
+              isAnimationActive={false}
+            >
+              {pieData.map((d, i) => (
+                <Cell key={i} fill={d.color} />
+              ))}
+            </Pie>
+            <Tooltip content={<ChartTooltipCard unit={block.unit} />} />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <ul className="min-w-0 flex-1 space-y-1.5 text-xs">
+        {pieData.map((d, i) => {
+          const pct = Math.round((d.value / total) * 100);
+          return (
+            <li key={i} className="flex items-center justify-between gap-3">
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  className="inline-block size-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: d.color }}
+                />
+                <span className="truncate text-foreground">{d.name}</span>
+              </span>
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                {d.value}
+                {block.unit ? ` ${block.unit}` : ""} · {pct}%
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
 }
 
-function CartesianChart({
-  block,
-  height,
-  hoverIdx,
-  onHover,
-}: {
-  block: ChartBlockData;
-  height: number;
-  hoverIdx: number | null;
-  onHover: (idx: number | null) => void;
-}) {
-  const padL = 42;
-  const padR = 12;
-  const padT = 12;
-  const padB = 28;
-  const width = 480;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
+function renderCartesian(block: ChartBlockData) {
+  const axisProps = {
+    tick: { fontSize: 11, fill: "var(--muted-foreground)" },
+    axisLine: false,
+    tickLine: false,
+  };
 
-  const allVals: number[] = [];
-  for (const row of block.data) {
-    for (const s of block.series) {
-      allVals.push(toNum(row[s.key]));
-    }
+  if (block.chartType === "bar") {
+    return (
+      <BarChart data={block.data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+        <CartesianGrid
+          vertical={false}
+          stroke="var(--border)"
+          strokeDasharray="3 3"
+          opacity={0.7}
+        />
+        <XAxis dataKey={block.xKey} {...axisProps} />
+        <YAxis tickFormatter={formatCompactTick} {...axisProps} />
+        <Tooltip
+          cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+          content={<ChartTooltipCard unit={block.unit} />}
+        />
+        {block.series.map((s, idx) => (
+          <Bar
+            key={s.key}
+            dataKey={s.key}
+            name={s.label ?? s.key}
+            fill={SERIES_COLORS[idx % SERIES_COLORS.length]}
+            radius={[4, 4, 0, 0]}
+            maxBarSize={44}
+            isAnimationActive={false}
+          />
+        ))}
+      </BarChart>
+    );
   }
-  const minVal = Math.min(0, ...allVals);
-  const maxVal = Math.max(...allVals, 1);
-  const span = maxVal - minVal || 1;
 
-  const yOf = (v: number) => padT + plotH - ((v - minVal) / span) * plotH;
-  const xStep =
-    block.data.length > 1 ? plotW / (block.data.length - 1) : plotW / 2;
-  const xCenter = (i: number) =>
-    block.chartType === "bar"
-      ? padL + ((i + 0.5) / block.data.length) * plotW
-      : block.data.length === 1
-        ? padL + plotW / 2
-        : padL + i * xStep;
+  if (block.chartType === "area") {
+    return (
+      <AreaChart data={block.data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+        <CartesianGrid
+          vertical={false}
+          stroke="var(--border)"
+          strokeDasharray="3 3"
+          opacity={0.7}
+        />
+        <XAxis dataKey={block.xKey} {...axisProps} />
+        <YAxis tickFormatter={formatCompactTick} {...axisProps} />
+        <Tooltip content={<ChartTooltipCard unit={block.unit} />} />
+        {block.series.map((s, idx) => {
+          const color = SERIES_COLORS[idx % SERIES_COLORS.length];
+          return (
+            <Area
+              key={s.key}
+              type="monotone"
+              dataKey={s.key}
+              name={s.label ?? s.key}
+              stroke={color}
+              strokeWidth={2}
+              fill={color}
+              fillOpacity={0.14}
+              isAnimationActive={false}
+            />
+          );
+        })}
+      </AreaChart>
+    );
+  }
 
-  const ticks = [minVal, minVal + span / 2, maxVal];
-  const labelStride = Math.max(1, Math.ceil(block.data.length / 6));
+  if (block.chartType === "scatter") {
+    const yKey = block.series[0]?.key ?? "y";
+    return (
+      <ScatterChart margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+        <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" opacity={0.7} />
+        <XAxis dataKey={block.xKey} name={block.xKey} {...axisProps} />
+        <YAxis dataKey={yKey} name={block.series[0]?.label ?? yKey} tickFormatter={formatCompactTick} {...axisProps} />
+        <Tooltip content={<ChartTooltipCard unit={block.unit} />} />
+        <Scatter
+          name={block.series[0]?.label ?? yKey}
+          data={block.data}
+          fill={SERIES_COLORS[0]}
+          isAnimationActive={false}
+        />
+      </ScatterChart>
+    );
+  }
 
   return (
-    <div className="space-y-1">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="h-auto w-full select-none overflow-visible"
-        onMouseLeave={() => onHover(null)}
-      >
-        {/* Grid lines */}
-        {ticks.map((t, i) => {
-          const y = yOf(t);
-          return (
-            <g key={i}>
-              <line
-                x1={padL}
-                x2={width - padR}
-                y1={y}
-                y2={y}
-                stroke="var(--border)"
-                strokeDasharray="2 2"
-              />
-              <text
-                x={padL - 6}
-                y={y + 3}
-                textAnchor="end"
-                fontSize="10"
-                fill="var(--muted-foreground)"
-              >
-                {Number.isInteger(t) ? t : t.toFixed(1)}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Bars */}
-        {block.chartType === "bar" &&
-          block.data.map((row, i) => {
-            const groupW = (plotW / block.data.length) * 0.72;
-            const barW = groupW / block.series.length;
-            const groupX =
-              padL + (i / block.data.length) * plotW + (plotW / block.data.length - groupW) / 2;
-            const zeroY = yOf(0);
-            return (
-              <g key={i} onMouseEnter={() => onHover(i)}>
-                {block.series.map((s, si) => {
-                  const v = toNum(row[s.key]);
-                  const y = yOf(v);
-                  const h = Math.abs(zeroY - y);
-                  return (
-                    <rect
-                      key={s.key}
-                      x={groupX + si * barW}
-                      y={Math.min(y, zeroY)}
-                      width={Math.max(2, barW - 2)}
-                      height={Math.max(1, h)}
-                      rx={2}
-                      fill={SERIES_COLORS[si % SERIES_COLORS.length]}
-                      opacity={hoverIdx === null || hoverIdx === i ? 0.9 : 0.4}
-                    />
-                  );
-                })}
-              </g>
-            );
-          })}
-
-        {/* Line / Area / Scatter */}
-        {block.chartType !== "bar" &&
-          block.series.map((s, si) => {
-            const color = SERIES_COLORS[si % SERIES_COLORS.length];
-            const pts = block.data.map((row, i) => ({
-              x: xCenter(i),
-              y: yOf(toNum(row[s.key])),
-            }));
-            const lineD = pts
-              .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-              .join(" ");
-            const areaD =
-              pts.length > 0
-                ? `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${yOf(minVal).toFixed(1)} L ${pts[0].x.toFixed(1)} ${yOf(minVal).toFixed(1)} Z`
-                : "";
-            return (
-              <g key={s.key}>
-                {block.chartType === "area" && areaD && (
-                  <path d={areaD} fill={color} opacity={0.18} />
-                )}
-                {block.chartType !== "scatter" && (
-                  <path
-                    d={lineD}
-                    fill="none"
-                    stroke={color}
-                    strokeWidth={2}
-                    strokeLinejoin="round"
-                  />
-                )}
-                {pts.map((p, i) => (
-                  <circle
-                    key={i}
-                    cx={p.x}
-                    cy={p.y}
-                    r={hoverIdx === i ? 4.5 : 3}
-                    fill={color}
-                    onMouseEnter={() => onHover(i)}
-                  />
-                ))}
-              </g>
-            );
-          })}
-
-        {/* X axis labels */}
-        {block.data.map((row, i) => {
-          if (i % labelStride !== 0 && i !== block.data.length - 1) return null;
-          const lbl = String(row[block.xKey] ?? "");
-          return (
-            <text
-              key={i}
-              x={xCenter(i)}
-              y={height - 8}
-              textAnchor="middle"
-              fontSize="10"
-              fill="var(--muted-foreground)"
-            >
-              {lbl.length > 12 ? `${lbl.slice(0, 12)}…` : lbl}
-            </text>
-          );
-        })}
-      </svg>
-
-      {hoverIdx !== null && block.data[hoverIdx] && (
-        <div className="flex flex-wrap items-center gap-3 rounded bg-muted/40 px-2 py-1 text-[11px] text-foreground">
-          <span className="font-medium">
-            {String(block.data[hoverIdx][block.xKey] ?? "")}
-          </span>
-          {block.series.map((s, si) => (
-            <span key={s.key} className="inline-flex items-center gap-1 tabular-nums">
-              <span
-                className="inline-block size-2 rounded-full"
-                style={{
-                  backgroundColor: SERIES_COLORS[si % SERIES_COLORS.length],
-                }}
-              />
-              {s.label ?? s.key}: {String(block.data[hoverIdx][s.key] ?? "")}
-              {block.unit ? ` ${block.unit}` : ""}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
+    <LineChart data={block.data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+      <CartesianGrid
+        vertical={false}
+        stroke="var(--border)"
+        strokeDasharray="3 3"
+        opacity={0.7}
+      />
+      <XAxis dataKey={block.xKey} {...axisProps} />
+      <YAxis tickFormatter={formatCompactTick} {...axisProps} />
+      <Tooltip content={<ChartTooltipCard unit={block.unit} />} />
+      {block.series.map((s, idx) => (
+        <Line
+          key={s.key}
+          type="monotone"
+          dataKey={s.key}
+          name={s.label ?? s.key}
+          stroke={SERIES_COLORS[idx % SERIES_COLORS.length]}
+          strokeWidth={2}
+          dot={{ r: 3 }}
+          activeDot={{ r: 5 }}
+          isAnimationActive={false}
+        />
+      ))}
+    </LineChart>
   );
 }

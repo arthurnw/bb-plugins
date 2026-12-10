@@ -143,6 +143,11 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     return 276;
   });
   const [editMode, setEditMode] = useState(false);
+  const [presentMode, setPresentMode] = useState(false);
+  const [recentlyUpdatedIds, setRecentlyUpdatedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const prevBlocksJsonRef = useRef<Map<string, string>>(new Map());
   const [sourceEditorOpen, setSourceEditorOpen] = useState(false);
   const [sourceDraft, setSourceDraft] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -233,9 +238,32 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       });
     }
   }
-  const load = useCallback(async () => {
+  const load = useCallback(async (fromAgentSignal = false) => {
     try {
       const next = await rpc.call("get", { threadId });
+      if (fromAgentSignal && next) {
+        const prevMap = prevBlocksJsonRef.current;
+        const changed = new Set<string>();
+        for (const b of next.blocks) {
+          const serialized = JSON.stringify(b);
+          if (prevMap.get(b.id) !== serialized) {
+            changed.add(b.id);
+          }
+        }
+        if (changed.size > 0) {
+          setRecentlyUpdatedIds(changed);
+          setTimeout(() => {
+            setRecentlyUpdatedIds(new Set());
+          }, 2200);
+        }
+      }
+      if (next) {
+        prevBlocksJsonRef.current = new Map(
+          next.blocks.map((b) => [b.id, JSON.stringify(b)]),
+        );
+      } else {
+        prevBlocksJsonRef.current = new Map();
+      }
       setDoc(next);
     } catch (error) {
       showErrorToast({
@@ -264,7 +292,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   useRealtime(SCRATCHPAD_CHANNEL, (raw) => {
     const signal = raw as ScratchpadUpdateSignal | null;
     if (!signal || signal.threadId !== threadId) return;
-    void load();
+    void load(signal.source === "agent");
     if (signal.source === "agent" && signal.autoOpen) {
       panel.openTab({ tab: SCRATCHPAD_TAB });
     }
@@ -648,6 +676,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         flushBody={flushBody}
         variant={variant}
         hasInternalNoteButton={hasInternalNoteButton}
+        justUpdated={recentlyUpdatedIds.has(block.id)}
         onStartAnnotate={(anchor, point) =>
           openComposer(block.id, anchor ?? { kind: "block" }, point)
         }
@@ -686,19 +715,40 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   }
 
   const showSidebar =
-    annotationMode === "sidebar" && sidebarOpen && !isFullBleedHtml;
+    !presentMode &&
+    annotationMode === "sidebar" &&
+    sidebarOpen &&
+    !isFullBleedHtml;
 
   return (
     <div
       data-scratchpad-root={themeId}
+      data-scratchpad-present={presentMode ? "true" : "false"}
       style={rootStyle}
-      className="flex h-full flex-col overflow-hidden bg-background text-foreground"
+      className="relative flex h-full flex-col overflow-hidden bg-background text-foreground"
     >
+      {/* Floating exit button in Presentation mode */}
+      {presentMode && (
+        <div className="absolute right-4 top-3 z-30">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-7 gap-1.5 px-2.5 text-xs shadow-md"
+            onClick={() => setPresentMode(false)}
+          >
+            <Icon name="X" className="size-3" />
+            Exit reading mode
+          </Button>
+        </div>
+      )}
+
       {/* Header bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/80 px-3 py-2">
+      {!presentMode && (
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/80 px-4 py-2.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h2 className="truncate text-sm font-semibold text-foreground">
+            <h2 className="scratchpad-doc-title truncate text-base font-semibold text-foreground">
               {doc.title}
             </h2>
             {pendingEditCount > 0 && (
@@ -872,6 +922,24 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 <div className="my-1 border-t border-border/60" />
 
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  View
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setEditMode(false);
+                    setPresentMode((v) => !v);
+                  }}
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <span>Reading / present mode</span>
+                  {presentMode && <Icon name="Check" className="size-3.5 text-primary" />}
+                </button>
+
+                <div className="my-1 border-t border-border/60" />
+
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Editing
                 </div>
                 <button
@@ -938,6 +1006,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           </Button>
         </div>
       </header>
+      )}
 
       {/* Main area + optional Plannotator-style Notes Sidebar */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -956,9 +1025,28 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         ) : doc.layout ? (
           <div
             ref={scrollContainerRef}
-            className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-4"
+            className="min-h-0 flex-1 overflow-y-auto"
           >
-            {editMode && (
+            <div
+              className={
+                presentMode
+                  ? "mx-auto max-w-3xl space-y-6 px-8 py-8"
+                  : "mx-auto max-w-4xl space-y-5 px-5 py-4"
+              }
+            >
+            {presentMode && (
+              <div className="border-b border-border/60 pb-4">
+                <h1 className="scratchpad-doc-title text-2xl font-semibold text-foreground">
+                  {doc.title}
+                </h1>
+                {doc.subtitle && (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {doc.subtitle}
+                  </p>
+                )}
+              </div>
+            )}
+            {editMode && !presentMode && (
               <div className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs text-foreground">
                 <span>
                   <strong>Edit mode:</strong> click any text, checklist item, or table cell to edit in place.
@@ -1043,12 +1131,20 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 </div>
               </section>
             )}
+            </div>
           </div>
         ) : (
           <div
             ref={scrollContainerRef}
-            className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3"
+            className="min-h-0 flex-1 overflow-y-auto"
           >
+            <div
+              className={
+                presentMode
+                  ? "mx-auto max-w-3xl space-y-5 px-8 py-8"
+                  : "mx-auto max-w-4xl space-y-4 px-5 py-4"
+              }
+            >
             {doc.blocks.map((block) => renderMountedBlock(block, "card"))}
 
             {annotationMode === "inline" && hasVisibleOrphans && (
@@ -1070,6 +1166,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 </div>
               </section>
             )}
+            </div>
           </div>
         )}
 

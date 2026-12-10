@@ -50,14 +50,14 @@ export function MetricsBlock({
 }) {
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         {block.items.map((item, idx) => (
           <div
             key={item.id ?? `${item.label}-${idx}`}
-            className="group/metric relative rounded-md border border-border/60 bg-background/60 p-2.5"
+            className="group/metric relative rounded-lg border border-border/70 bg-card px-3.5 py-3 shadow-2xs transition-colors hover:border-border"
           >
             <div className="flex items-center justify-between gap-1">
-              <div className="truncate text-[11px] font-medium text-muted-foreground">
+              <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 {item.label}
               </div>
               {onAnnotate && (
@@ -79,15 +79,15 @@ export function MetricsBlock({
                 </Button>
               )}
             </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
+            <div className="mt-1.5 flex items-baseline justify-between gap-2">
               <div
-                className={`truncate text-lg font-semibold tabular-nums ${
+                className={`truncate text-2xl font-semibold tracking-tight tabular-nums ${
                   TONE_TEXT[item.tone ?? "default"]
                 }`}
               >
                 {item.value}
                 {item.unit && (
-                  <span className="ml-0.5 text-xs font-normal text-muted-foreground">
+                  <span className="ml-1 text-xs font-normal text-muted-foreground">
                     {item.unit}
                   </span>
                 )}
@@ -97,7 +97,7 @@ export function MetricsBlock({
               )}
             </div>
             {item.delta && (
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
+              <div className="mt-1 truncate text-[11px] text-muted-foreground">
                 {item.delta}
               </div>
             )}
