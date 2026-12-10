@@ -470,10 +470,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   }
 
   const showSidebar =
-    annotationMode === "sidebar" &&
-    sidebarOpen &&
-    !isFullBleedHtml &&
-    doc.annotations.length > 0;
+    annotationMode === "sidebar" && sidebarOpen && !isFullBleedHtml;
 
   return (
     <div
@@ -542,7 +539,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             <Icon
               name={
                 annotationMode === "sidebar"
-                  ? "PanelRight"
+                  ? "Columns2"
                   : annotationMode === "popover"
                     ? "MessageSquare"
                     : "List"
@@ -553,6 +550,23 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               {ANNOTATION_MODE_LABELS[annotationMode]}
             </span>
           </Button>
+
+          {/* Expand / collapse side rail when in sidebar mode */}
+          {annotationMode === "sidebar" && !isFullBleedHtml && (
+            <Button
+              type="button"
+              variant={sidebarOpen ? "secondary" : "ghost"}
+              size="icon"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              aria-label={sidebarOpen ? "Collapse notes rail" : "Expand notes rail"}
+              onClick={() => setSidebarOpen((v) => !v)}
+            >
+              <Icon
+                name={sidebarOpen ? "PanelRightClose" : "PanelRightOpen"}
+                className="size-3.5"
+              />
+            </Button>
+          )}
 
           {annotationMode !== "sidebar" && resolvedCount > 0 && (
             <Button
