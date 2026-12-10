@@ -704,6 +704,26 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {/* Add document-level note */}
+          {!isFullBleedHtml && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              aria-label="Add document note"
+              onClick={(e) =>
+                openComposer(
+                  "__canvas__",
+                  { kind: "block" },
+                  { x: e.clientX, y: e.clientY },
+                )
+              }
+            >
+              <Icon name="MessageSquarePlus" className="size-3.5" />
+            </Button>
+          )}
+
           {/* Edit in place toggle */}
           {!isFullBleedHtml && (
             <Button
@@ -1025,6 +1045,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             }
             onDelete={(id) => void handleDeleteAnnotation(id)}
             onReply={(id, body) => handleReplyAnnotation(id, body)}
+            onAddDocumentNote={(point) =>
+              openComposer("__canvas__", { kind: "block" }, point)
+            }
             onJumpToBlock={handleJumpToBlock}
             onClose={() => setSidebarOpen(false)}
           />

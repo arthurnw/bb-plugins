@@ -567,6 +567,40 @@ export default function plugin(bb: BbPluginApi) {
     },
   });
 
+  bb.agents.registerTool({
+    name: "scratchpad_comment",
+    description:
+      "Add an agent comment thread on a specific block or on the whole document (blockId: '__canvas__') in this thread's Scratchpad.",
+    presentation: {
+      label: {
+        pending: "Adding scratchpad comment",
+        completed: "Added scratchpad comment",
+      },
+    },
+    parameters: z.object({
+      blockId: z.string().min(1).default("__canvas__"),
+      anchor: AnnotationAnchorSchema.optional(),
+      body: z.string().min(1).max(4000),
+    }),
+    async execute(args, ctx) {
+      if (!ctx.threadId) {
+        return {
+          content: [{ type: "text", text: "No active threadId for scratchpad" }],
+          isError: true,
+        };
+      }
+      const doc = store.addAnnotation(ctx.threadId, {
+        blockId: args.blockId,
+        anchor: args.anchor,
+        body: args.body,
+        author: "agent",
+      });
+      publishUpdate(ctx.threadId, doc.revision, "agent", false);
+      const added = doc.annotations[doc.annotations.length - 1];
+      return `Added comment ${added.id} on ${args.blockId}.`;
+    },
+  });
+
   bb.cli.register(
     defineCli({
       name: "scratchpad",
@@ -689,6 +723,94 @@ export default function plugin(bb: BbPluginApi) {
             return {
               exitCode: 0,
               stdout: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)).\n`,
+            };
+          },
+        }),
+        comment: cliCommand({
+          summary: "Add an agent comment on a block or whole document",
+          options: {
+            thread: {
+              type: "string",
+              description: "Thread ID (defaults to current thread)",
+            },
+            block: {
+              type: "string",
+              default: "__canvas__",
+              description: "Block ID (defaults to __canvas__ for whole document)",
+            },
+            body: {
+              type: "string",
+              required: true,
+              description: "Comment text",
+            },
+          },
+          async run(input, ctx) {
+            const threadId = input.options.thread ?? ctx.threadId;
+            if (!threadId) {
+              throw new PluginCliError("No thread ID specified", {
+                code: "missing_thread",
+                hint: "Pass --thread <threadId>.",
+              });
+            }
+            const doc = store.addAnnotation(threadId, {
+              blockId: input.options.block,
+              body: input.options.body,
+              author: "agent",
+            });
+            publishUpdate(threadId, doc.revision, "agent", false);
+            const added = doc.annotations[doc.annotations.length - 1];
+            return {
+              exitCode: 0,
+              stdout: `Added comment ${added.id} on ${input.options.block}.\n`,
+            };
+          },
+        }),
+        reply: cliCommand({
+          summary: "Reply to an existing scratchpad annotation thread",
+          options: {
+            thread: {
+              type: "string",
+              description: "Thread ID (defaults to current thread)",
+            },
+            id: {
+              type: "string",
+              required: true,
+              description: "Annotation ID to reply to",
+            },
+            body: {
+              type: "string",
+              required: true,
+              description: "Reply text",
+            },
+            resolve: {
+              type: "boolean",
+              description: "Also mark the annotation thread resolved",
+            },
+          },
+          async run(input, ctx) {
+            const threadId = input.options.thread ?? ctx.threadId;
+            if (!threadId) {
+              throw new PluginCliError("No thread ID specified", {
+                code: "missing_thread",
+                hint: "Pass --thread <threadId>.",
+              });
+            }
+            const doc = input.options.resolve
+              ? store.resolveAnnotation(
+                  threadId,
+                  input.options.id,
+                  true,
+                  true,
+                  input.options.body,
+                )
+              : store.replyToAnnotation(threadId, input.options.id, {
+                  body: input.options.body,
+                  author: "agent",
+                });
+            publishUpdate(threadId, doc.revision, "agent", false);
+            return {
+              exitCode: 0,
+              stdout: `Replied to ${input.options.id}${input.options.resolve ? " (resolved)" : ""}.\n`,
             };
           },
         }),

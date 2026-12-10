@@ -13,6 +13,7 @@ interface NotesSidebarProps {
   onResolve: (annotationId: string, resolved: boolean) => void;
   onDelete: (annotationId: string) => void;
   onReply: (annotationId: string, body: string) => Promise<void>;
+  onAddDocumentNote: (point?: { x: number; y: number }) => void;
   onJumpToBlock: (blockId: string) => void;
   onClose: () => void;
 }
@@ -30,6 +31,7 @@ export function NotesSidebar({
   onResolve,
   onDelete,
   onReply,
+  onAddDocumentNote,
   onJumpToBlock,
   onClose,
 }: NotesSidebarProps) {
@@ -64,6 +66,16 @@ export function NotesSidebar({
           <span>Notes ({annotations.filter((a) => !a.resolved).length})</span>
         </div>
         <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            aria-label="Add document note"
+            onClick={(e) => onAddDocumentNote({ x: e.clientX, y: e.clientY })}
+          >
+            <Icon name="MessageSquarePlus" className="size-3.5" />
+          </Button>
           {resolvedCount > 0 && (
             <Button
               type="button"
