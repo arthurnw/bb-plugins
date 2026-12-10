@@ -1,8 +1,11 @@
 import {
   experimental_copyToClipboard as copyToClipboard,
+  experimental_useCodeTheme as useCodeTheme,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { useEffect, useState } from "react";
+import type { SelectedLineRange } from "@pierre/diffs";
+import { File as PierreFile } from "@pierre/diffs/react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -19,17 +22,17 @@ interface CodeBlockProps {
 
 export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
   const rpc = useRpc<typeof rpcContract>();
+  const codeTheme = useCodeTheme();
+
   const [loaded, setLoaded] = useState<{
     content: string;
     path: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  // GitHub-style line selection state (1-based real file line numbers)
-  const [dragAnchor, setDragAnchor] = useState<number | null>(null);
-  const [selStart, setSelStart] = useState<number | null>(null);
-  const [selEnd, setSelEnd] = useState<number | null>(null);
+  const [selectedRange, setSelectedRange] = useState<SelectedLineRange | null>(
+    null,
+  );
 
   const needsLoad = block.content === undefined && Boolean(block.path);
 
@@ -61,37 +64,42 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
     };
   }, [needsLoad, block.path, block.from, block.to, threadId, rpc]);
 
-  useEffect(() => {
-    if (dragAnchor === null) return;
-    const stop = () => setDragAnchor(null);
-    window.addEventListener("mouseup", stop);
-    return () => window.removeEventListener("mouseup", stop);
-  }, [dragAnchor]);
-
   const content = block.content ?? loaded?.content ?? "";
+  const virtualPath =
+    block.path ??
+    (block.language ? `snippet.${block.language}` : "snippet.txt");
   const baseLine = block.from ?? 1;
-  const lines = content.split(/\r?\n/);
+  const lineCount = content ? content.split(/\r?\n/).length : 1;
 
-  const rangeMin =
-    selStart !== null && selEnd !== null ? Math.min(selStart, selEnd) : null;
-  const rangeMax =
-    selStart !== null && selEnd !== null ? Math.max(selStart, selEnd) : null;
+  const fileObj = useMemo(
+    () => ({
+      name: virtualPath,
+      contents: content,
+    }),
+    [virtualPath, content],
+  );
 
-  function handleLineMouseDown(lineNum: number, shiftKey: boolean) {
-    if (shiftKey && selStart !== null) {
-      setSelEnd(lineNum);
-      return;
-    }
-    setDragAnchor(lineNum);
-    setSelStart(lineNum);
-    setSelEnd(lineNum);
-  }
+  const options = useMemo(
+    () => ({
+      theme: codeTheme.name as never,
+      themeType: codeTheme.mode,
+      overflow: "scroll" as const,
+      disableFileHeader: true,
+      enableLineSelection: true,
+      onLineSelectionEnd: (range: SelectedLineRange | null) => {
+        setSelectedRange(range);
+      },
+    }),
+    [codeTheme.name, codeTheme.mode],
+  );
 
-  function handleLineMouseEnter(lineNum: number) {
-    if (dragAnchor !== null) {
-      setSelEnd(lineNum);
-    }
-  }
+  // Convert Pierre's 1-based snippet line numbers to real file line numbers
+  const realStart = selectedRange
+    ? baseLine + Math.min(selectedRange.start, selectedRange.end) - 1
+    : null;
+  const realEnd = selectedRange
+    ? baseLine + Math.max(selectedRange.start, selectedRange.end) - 1
+    : null;
 
   if (loading) {
     return (
@@ -114,7 +122,7 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
             `:${block.from}${block.to !== undefined ? `–${block.to}` : ""}`}
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          {rangeMin !== null && rangeMax !== null ? (
+          {realStart !== null && realEnd !== null ? (
             <>
               <Button
                 type="button"
@@ -124,27 +132,23 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
                 onClick={() => {
                   onAnnotate({
                     kind: "lines",
-                    start: rangeMin,
-                    end: rangeMax,
+                    start: realStart,
+                    end: realEnd,
                   });
-                  setSelStart(null);
-                  setSelEnd(null);
+                  setSelectedRange(null);
                 }}
               >
                 <Icon name="MessageSquarePlus" className="size-3" />
-                {rangeMin === rangeMax
-                  ? `Note L${rangeMin}`
-                  : `Note L${rangeMin}–L${rangeMax}`}
+                {realStart === realEnd
+                  ? `Note L${realStart}`
+                  : `Note L${realStart}–L${realEnd}`}
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 className="h-5 px-1 text-[10px]"
-                onClick={() => {
-                  setSelStart(null);
-                  setSelEnd(null);
-                }}
+                onClick={() => setSelectedRange(null)}
               >
                 Clear
               </Button>
@@ -159,7 +163,7 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
                 onAnnotate({
                   kind: "lines",
                   start: baseLine,
-                  end: block.to ?? baseLine + lines.length - 1,
+                  end: block.to ?? baseLine + lineCount - 1,
                 })
               }
             >
@@ -183,56 +187,12 @@ export function CodeBlock({ threadId, block, onAnnotate }: CodeBlockProps) {
         </div>
       </div>
 
-      <div
-        className="max-h-96 overflow-auto bg-background/60 font-mono text-[12px] leading-5"
-        title="Click or drag line numbers to select lines to annotate"
-      >
-        <table className="w-full border-collapse">
-          <tbody>
-            {lines.map((line, i) => {
-              const lineNum = baseLine + i;
-              const isSelected =
-                rangeMin !== null &&
-                rangeMax !== null &&
-                lineNum >= rangeMin &&
-                lineNum <= rangeMax;
-              const isHighlighted =
-                block.highlight &&
-                lineNum >= block.highlight[0] &&
-                lineNum <= block.highlight[1];
-              return (
-                <tr
-                  key={lineNum}
-                  className={
-                    isSelected
-                      ? "bg-primary/15"
-                      : isHighlighted
-                        ? "bg-amber-500/10"
-                        : "hover:bg-muted/30"
-                  }
-                >
-                  <td
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      handleLineMouseDown(lineNum, e.shiftKey);
-                    }}
-                    onMouseEnter={() => handleLineMouseEnter(lineNum)}
-                    className={`w-10 shrink-0 cursor-pointer select-none border-r border-border/40 px-2 text-right tabular-nums ${
-                      isSelected
-                        ? "bg-primary/20 font-semibold text-primary"
-                        : "text-muted-foreground/70 hover:text-foreground"
-                    }`}
-                  >
-                    {lineNum}
-                  </td>
-                  <td className="whitespace-pre px-3 text-foreground">
-                    {line || " "}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="max-h-96 overflow-auto text-xs">
+        <PierreFile
+          file={fileObj}
+          selectedLines={selectedRange}
+          options={options}
+        />
       </div>
     </div>
   );
