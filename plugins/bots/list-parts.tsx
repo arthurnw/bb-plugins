@@ -120,9 +120,10 @@ export interface RowPreferences { rowActions: string[]; showProviderIcons: boole
 function HoverActions({ thread, keys, onMenuOpenChange }: { thread: PluginSidebarThread; keys: string[]; onMenuOpenChange: (open: boolean) => void }) {
   const target = actionTarget(thread);
   const actions = useThreadActions(target, { keys });
+  // Zero height so the 20px buttons overflow the title line instead of making the row taller on hover.
   return (
     <span onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
-      style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 2 }}>
+      style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 2, height: 0 }}>
       {actions.filter(({ action }) => !action.choices).map(({ key, action }) => (
         <button key={key} type="button" aria-label={action.label} title={action.label} disabled={action.disabled}
           onClick={() => void action.run()} style={hoverButton}>
