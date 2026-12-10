@@ -53,6 +53,8 @@ export class ScratchpadStore {
 
   private save(doc: ScratchpadDocument): ScratchpadDocument {
     const validated = ScratchpadDocumentSchema.parse(doc);
+    // Strip explicit undefined properties so BB's strict JSON RPC validator never rejects the return value
+    const json = JSON.stringify(validated);
     this.db
       .prepare(
         `INSERT INTO scratchpad_docs (thread_id, doc_json, updated_at)
@@ -61,8 +63,8 @@ export class ScratchpadStore {
            doc_json = excluded.doc_json,
            updated_at = excluded.updated_at`,
       )
-      .run(validated.threadId, JSON.stringify(validated), validated.updatedAt);
-    return validated;
+      .run(validated.threadId, json, validated.updatedAt);
+    return JSON.parse(json) as ScratchpadDocument;
   }
 
   delete(threadId: string): boolean {
@@ -204,11 +206,11 @@ export class ScratchpadStore {
             return { ...c, weight: Math.max(0, Math.min(10, next)) };
           })
         : block.criteria;
-      const selectedOptionId =
-        patch.selectedOptionId !== undefined
-          ? patch.selectedOptionId
-          : block.selectedOptionId;
-      return { ...block, criteria, selectedOptionId };
+      const nextBlock = { ...block, criteria };
+      if (patch.selectedOptionId !== undefined) {
+        nextBlock.selectedOptionId = patch.selectedOptionId;
+      }
+      return nextBlock;
     });
 
     if (!found) {

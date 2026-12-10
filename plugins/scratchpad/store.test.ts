@@ -115,6 +115,17 @@ describe("ScratchpadStore", () => {
       ],
     });
 
+    const updatedWeightsOnly = store.updateDecision("thr_2", "dec", {
+      weights: { ops: 8 },
+    });
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(
+        updatedWeightsOnly.blocks[0],
+        "selectedOptionId",
+      ),
+      false,
+    );
+
     const updated = store.updateDecision("thr_2", "dec", {
       weights: { ops: 9 },
       selectedOptionId: "sqlite",

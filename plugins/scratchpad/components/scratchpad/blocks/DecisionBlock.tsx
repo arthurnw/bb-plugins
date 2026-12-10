@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import type { AnnotationAnchor, ScratchpadBlock } from "@/lib/schema";
@@ -19,15 +19,52 @@ export function DecisionBlock({
   onUpdate,
   onAnnotate,
 }: DecisionBlockProps) {
+  const [localWeights, setLocalWeights] = useState<Record<string, number>>(
+    () => Object.fromEntries(block.criteria.map((c) => [c.id, c.weight])),
+  );
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setLocalWeights(
+      Object.fromEntries(block.criteria.map((c) => [c.id, c.weight])),
+    );
+  }, [block.criteria]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
+
+  function handleWeightChange(criterionId: string, weight: number) {
+    setLocalWeights((prev) => {
+      const next = { ...prev, [criterionId]: weight };
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        onUpdate({ weights: next });
+      }, 150);
+      return next;
+    });
+  }
+
+  const criteriaWithLocal = useMemo(
+    () =>
+      block.criteria.map((c) => ({
+        ...c,
+        weight: localWeights[c.id] ?? c.weight,
+      })),
+    [block.criteria, localWeights],
+  );
+
   const totalWeight = useMemo(
-    () => block.criteria.reduce((sum, c) => sum + c.weight, 0) || 1,
-    [block.criteria],
+    () => criteriaWithLocal.reduce((sum, c) => sum + c.weight, 0) || 1,
+    [criteriaWithLocal],
   );
 
   const ranked = useMemo(() => {
     return [...block.options]
       .map((opt) => {
-        const weighted = block.criteria.reduce((sum, c) => {
+        const weighted = criteriaWithLocal.reduce((sum, c) => {
           const score = opt.scores[c.id] ?? 0;
           return sum + score * c.weight;
         }, 0);
@@ -37,7 +74,7 @@ export function DecisionBlock({
         };
       })
       .sort((a, b) => b.score - a.score);
-  }, [block.criteria, block.options, totalWeight]);
+  }, [criteriaWithLocal, block.options, totalWeight]);
 
   return (
     <div className="space-y-3">
@@ -47,7 +84,7 @@ export function DecisionBlock({
           Criteria weights
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          {block.criteria.map((c) => (
+          {criteriaWithLocal.map((c) => (
             <label
               key={c.id}
               className="flex items-center justify-between gap-2 text-xs"
@@ -61,9 +98,7 @@ export function DecisionBlock({
                   step={1}
                   value={c.weight}
                   onChange={(e) =>
-                    onUpdate({
-                      weights: { [c.id]: Number(e.target.value) },
-                    })
+                    handleWeightChange(c.id, Number(e.target.value))
                   }
                   className="h-1.5 w-20 accent-primary"
                 />
