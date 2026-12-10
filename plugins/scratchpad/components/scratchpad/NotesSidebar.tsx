@@ -18,6 +18,8 @@ interface NotesSidebarProps {
   threadId: string;
   blocks: ScratchpadBlock[];
   annotations: ScratchpadAnnotation[];
+  width: number;
+  onResize: (nextWidth: number) => void;
   onResolve: (annotationId: string, resolved: boolean) => void;
   onDelete: (annotationId: string) => void;
   onReply: (
@@ -48,6 +50,8 @@ export function NotesSidebar({
   threadId,
   blocks,
   annotations,
+  width,
+  onResize,
   onResolve,
   onDelete,
   onReply,
@@ -210,8 +214,41 @@ export function NotesSidebar({
     blockFilter !== "all" ||
     statusFilter !== "open";
 
+  function startResize(e: React.MouseEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = width;
+    const onMove = (moveEv: MouseEvent) => {
+      const delta = startX - moveEv.clientX;
+      const clamped = Math.max(210, Math.min(520, startW + delta));
+      onResize(clamped);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-l border-border bg-card/70 text-card-foreground lg:w-72">
+    <aside
+      style={{ width }}
+      className="relative flex h-full shrink-0 flex-col border-l border-border bg-card/70 text-card-foreground"
+    >
+      {/* Drag-to-resize handle on the left edge */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize notes rail"
+        onMouseDown={startResize}
+        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50"
+      />
+
       {/* Rail header */}
       <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -295,17 +332,28 @@ export function NotesSidebar({
             </div>
           </div>
 
-          {/* Author, Block, Sort selects */}
-          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+          {/* Author, Block, Sort selects in a clean aligned grid */}
+          <div className="grid grid-cols-2 gap-1.5 text-[10px]">
             <select
               aria-label="Filter by author"
               value={authorFilter}
               onChange={(e) => setAuthorFilter(e.target.value as AuthorFilter)}
-              className="h-5 rounded border border-input bg-background px-1 text-[10px] text-foreground focus:outline-none"
+              className="h-6 w-full rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:outline-none"
             >
               <option value="all">All authors</option>
               <option value="user">You</option>
               <option value="agent">Agent</option>
+            </select>
+
+            <select
+              aria-label="Sort notes"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              className="h-6 w-full rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:outline-none"
+            >
+              <option value="document">Doc order</option>
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
             </select>
 
             {distinctBlockIds.length > 1 && (
@@ -313,7 +361,7 @@ export function NotesSidebar({
                 aria-label="Filter by block"
                 value={blockFilter}
                 onChange={(e) => setBlockFilter(e.target.value)}
-                className="h-5 max-w-28 truncate rounded border border-input bg-background px-1 text-[10px] text-foreground focus:outline-none"
+                className="col-span-2 h-6 w-full truncate rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:outline-none"
               >
                 <option value="all">All blocks</option>
                 {distinctBlockIds.map((id) => (
@@ -323,17 +371,6 @@ export function NotesSidebar({
                 ))}
               </select>
             )}
-
-            <select
-              aria-label="Sort notes"
-              value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as SortMode)}
-              className="ml-auto h-5 rounded border border-input bg-background px-1 text-[10px] text-foreground focus:outline-none"
-            >
-              <option value="document">Doc order</option>
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-            </select>
           </div>
         </div>
       )}

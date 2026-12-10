@@ -158,25 +158,25 @@ function renderControl(
     case "toggle": {
       const checked = Boolean(val);
       return (
-        <div className="mt-1.5">
+        <div className="mt-1.5 flex items-center gap-2">
           <button
             type="button"
             role="switch"
             aria-checked={checked}
             onClick={() => onChange(!checked)}
-            className={`inline-flex items-center gap-2 rounded-full border px-2 py-1 text-xs transition-colors ${
-              checked
-                ? "border-primary bg-primary/15 font-medium text-primary"
-                : "border-border bg-muted/40 text-muted-foreground"
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              checked ? "bg-primary" : "bg-input"
             }`}
           >
             <span
-              className={`inline-block size-3 rounded-full transition-colors ${
-                checked ? "bg-primary" : "bg-muted-foreground/40"
+              className={`pointer-events-none block size-4 rounded-full bg-background shadow-sm transition-transform ${
+                checked ? "translate-x-4" : "translate-x-0"
               }`}
             />
-            <span>{checked ? "On" : "Off"}</span>
           </button>
+          <span className="text-xs text-muted-foreground">
+            {checked ? "On" : "Off"}
+          </span>
         </div>
       );
     }

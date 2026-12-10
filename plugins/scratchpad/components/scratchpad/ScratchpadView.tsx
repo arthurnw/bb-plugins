@@ -122,6 +122,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const themePrefKey = `${pluginId}:theme`;
   const noteModePrefKey = `${pluginId}:noteMode`;
   const autoNotifyPrefKey = `${pluginId}:autoNotify`;
+  const railWidthPrefKey = `${pluginId}:railWidth`;
 
   const [themeId, setThemeId] = useState<ScratchpadThemeId>(() =>
     readPref(themePrefKey, SCRATCHPAD_THEME_ORDER, "paper"),
@@ -132,6 +133,15 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const [autoNotify, setAutoNotify] = useState<boolean>(
     () => readPref(autoNotifyPrefKey, ["true", "false"], "false") === "true",
   );
+  const [railWidth, setRailWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(railWidthPrefKey));
+      if (Number.isFinite(saved) && saved >= 210 && saved <= 520) return saved;
+    } catch {
+      // ignore
+    }
+    return 276;
+  });
   const [editMode, setEditMode] = useState(false);
   const [sourceEditorOpen, setSourceEditorOpen] = useState(false);
   const [sourceDraft, setSourceDraft] = useState("");
@@ -1068,6 +1078,15 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             threadId={threadId}
             blocks={doc.blocks}
             annotations={doc.annotations}
+            width={railWidth}
+            onResize={(nextW) => {
+              setRailWidth(nextW);
+              try {
+                localStorage.setItem(railWidthPrefKey, String(Math.round(nextW)));
+              } catch {
+                // ignore
+              }
+            }}
             onResolve={(id, resolved) =>
               void handleResolveAnnotation(id, resolved)
             }
