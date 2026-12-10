@@ -2,7 +2,7 @@ import {
   experimental_usePluginId,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { useState, type ClipboardEvent } from "react";
+import { useMemo, useState, type ClipboardEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -10,12 +10,14 @@ import { blockLabel, formatAnchorLabel } from "@/lib/format";
 import type { ScratchpadAnnotation, ScratchpadBlock } from "@/lib/schema";
 import type { rpcContract } from "@/server";
 
+type StatusFilter = "open" | "done" | "all";
+type AuthorFilter = "all" | "user" | "agent";
+type SortMode = "document" | "newest" | "oldest";
+
 interface NotesSidebarProps {
   threadId: string;
   blocks: ScratchpadBlock[];
   annotations: ScratchpadAnnotation[];
-  showResolved: boolean;
-  onToggleShowResolved: () => void;
   onResolve: (annotationId: string, resolved: boolean) => void;
   onDelete: (annotationId: string) => void;
   onReply: (
@@ -33,12 +35,19 @@ function noteImageUrl(pluginId: string, relPath: string): string {
   return `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/note-image?${params.toString()}`;
 }
 
+function latestTimestamp(note: ScratchpadAnnotation): number {
+  let max = Date.parse(note.createdAt) || 0;
+  for (const rep of note.replies ?? []) {
+    const t = Date.parse(rep.createdAt) || 0;
+    if (t > max) max = t;
+  }
+  return max;
+}
+
 export function NotesSidebar({
   threadId,
   blocks,
   annotations,
-  showResolved,
-  onToggleShowResolved,
   onResolve,
   onDelete,
   onReply,
@@ -48,6 +57,13 @@ export function NotesSidebar({
 }: NotesSidebarProps) {
   const pluginId = experimental_usePluginId();
   const rpc = useRpc<typeof rpcContract>();
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("open");
+  const [authorFilter, setAuthorFilter] = useState<AuthorFilter>("all");
+  const [blockFilter, setBlockFilter] = useState<string>("all");
+  const [sortMode, setSortMode] = useState<SortMode>("document");
+
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
@@ -55,9 +71,76 @@ export function NotesSidebar({
   const [uploadingReply, setUploadingReply] = useState(false);
   const [submittingReply, setSubmittingReply] = useState(false);
 
-  const blocksById = new Map(blocks.map((b) => [b.id, b]));
-  const visible = annotations.filter((a) => showResolved || !a.resolved);
-  const resolvedCount = annotations.filter((a) => a.resolved).length;
+  const blocksById = useMemo(
+    () => new Map(blocks.map((b) => [b.id, b])),
+    [blocks],
+  );
+  const blockOrder = useMemo(() => {
+    const map = new Map<string, number>();
+    map.set("__canvas__", -1);
+    blocks.forEach((b, i) => map.set(b.id, i));
+    return map;
+  }, [blocks]);
+
+  const distinctBlockIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of annotations) set.add(a.blockId);
+    return Array.from(set).sort(
+      (a, b) => (blockOrder.get(a) ?? 9999) - (blockOrder.get(b) ?? 9999),
+    );
+  }, [annotations, blockOrder]);
+
+  const openCount = annotations.filter((a) => !a.resolved).length;
+  const doneCount = annotations.length - openCount;
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = annotations.filter((a) => {
+      if (statusFilter === "open" && a.resolved) return false;
+      if (statusFilter === "done" && !a.resolved) return false;
+      if (authorFilter !== "all" && a.author !== authorFilter) return false;
+      if (blockFilter !== "all" && a.blockId !== blockFilter) return false;
+      if (q) {
+        const target = blockLabel(blocksById.get(a.blockId), a.blockId).toLowerCase();
+        const anchor = (formatAnchorLabel(a.anchor) ?? "").toLowerCase();
+        const replyMatch = (a.replies ?? []).some((r) =>
+          r.body.toLowerCase().includes(q),
+        );
+        if (
+          !a.body.toLowerCase().includes(q) &&
+          !target.includes(q) &&
+          !anchor.includes(q) &&
+          !replyMatch
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortMode === "newest") {
+        return latestTimestamp(b) - latestTimestamp(a);
+      }
+      if (sortMode === "oldest") {
+        return (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0);
+      }
+      // document order
+      const oa = blockOrder.get(a.blockId) ?? 9999;
+      const ob = blockOrder.get(b.blockId) ?? 9999;
+      if (oa !== ob) return oa - ob;
+      return (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0);
+    });
+  }, [
+    annotations,
+    statusFilter,
+    authorFilter,
+    blockFilter,
+    search,
+    sortMode,
+    blocksById,
+    blockOrder,
+  ]);
 
   async function handleReplyPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const items = e.clipboardData?.items;
@@ -121,12 +204,19 @@ export function NotesSidebar({
     }
   }
 
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    authorFilter !== "all" ||
+    blockFilter !== "all" ||
+    statusFilter !== "open";
+
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-l border-border bg-card/70 text-card-foreground lg:w-72">
+      {/* Rail header */}
       <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
           <Icon name="MessageSquare" className="size-3.5 text-primary" />
-          <span>Notes ({annotations.filter((a) => !a.resolved).length})</span>
+          <span>Notes ({openCount})</span>
         </div>
         <div className="flex items-center gap-1">
           <Button
@@ -139,17 +229,6 @@ export function NotesSidebar({
           >
             <Icon name="MessageSquarePlus" className="size-3.5" />
           </Button>
-          {resolvedCount > 0 && (
-            <Button
-              type="button"
-              variant={showResolved ? "secondary" : "ghost"}
-              size="sm"
-              className="h-6 px-1.5 text-[10px]"
-              onClick={onToggleShowResolved}
-            >
-              {showResolved ? "Hide done" : `+${resolvedCount} done`}
-            </Button>
-          )}
           <Button
             type="button"
             variant="ghost"
@@ -163,10 +242,127 @@ export function NotesSidebar({
         </div>
       </div>
 
+      {/* Search, filter & sort controls */}
+      {annotations.length > 0 && (
+        <div className="space-y-1.5 border-b border-border/50 bg-muted/20 px-2.5 py-2">
+          <div className="relative">
+            <Icon
+              name="Search"
+              className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search notes…"
+              className="h-6 w-full rounded border border-input bg-background pl-6 pr-5 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <Icon name="X" className="size-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Status segmented pills */}
+          <div className="flex items-center justify-between gap-1">
+            <div className="inline-flex rounded-md border border-border/60 bg-background p-0.5 text-[10px]">
+              {(
+                [
+                  { id: "open", label: `Open (${openCount})` },
+                  { id: "done", label: `Done (${doneCount})` },
+                  { id: "all", label: "All" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`rounded px-1.5 py-0.5 transition-colors ${
+                    statusFilter === tab.id
+                      ? "bg-primary/15 font-medium text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Author, Block, Sort selects */}
+          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+            <select
+              aria-label="Filter by author"
+              value={authorFilter}
+              onChange={(e) => setAuthorFilter(e.target.value as AuthorFilter)}
+              className="h-5 rounded border border-input bg-background px-1 text-[10px] text-foreground focus:outline-none"
+            >
+              <option value="all">All authors</option>
+              <option value="user">You</option>
+              <option value="agent">Agent</option>
+            </select>
+
+            {distinctBlockIds.length > 1 && (
+              <select
+                aria-label="Filter by block"
+                value={blockFilter}
+                onChange={(e) => setBlockFilter(e.target.value)}
+                className="h-5 max-w-28 truncate rounded border border-input bg-background px-1 text-[10px] text-foreground focus:outline-none"
+              >
+                <option value="all">All blocks</option>
+                {distinctBlockIds.map((id) => (
+                  <option key={id} value={id}>
+                    {blockLabel(blocksById.get(id), id)}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              aria-label="Sort notes"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              className="ml-auto h-5 rounded border border-input bg-background px-1 text-[10px] text-foreground focus:outline-none"
+            >
+              <option value="document">Doc order</option>
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Notes list */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2.5">
         {visible.length === 0 ? (
-          <div className="py-8 text-center text-xs text-muted-foreground">
-            No open notes yet. Highlight any text or click Note on a block.
+          <div className="space-y-2 py-8 text-center text-xs text-muted-foreground">
+            <div>
+              {annotations.length === 0
+                ? "No notes yet. Highlight any text or click Note on a block."
+                : "No notes match the current filters."}
+            </div>
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                onClick={() => {
+                  setSearch("");
+                  setStatusFilter("open");
+                  setAuthorFilter("all");
+                  setBlockFilter("all");
+                }}
+              >
+                Reset filters
+              </Button>
+            )}
           </div>
         ) : (
           visible.map((note) => {
@@ -195,8 +391,13 @@ export function NotesSidebar({
                         <span className="truncate font-mono text-[10px] font-medium text-primary hover:underline">
                           {target}
                         </span>
+                        {note.author === "agent" && (
+                          <span className="rounded bg-primary/10 px-1 text-[9px] font-medium text-primary">
+                            Agent
+                          </span>
+                        )}
                         {note.resolved && (
-                          <span className="rounded bg-muted px-1 py-0.2 text-[9px] font-medium text-muted-foreground">
+                          <span className="rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground">
                             Done
                           </span>
                         )}
@@ -265,7 +466,7 @@ export function NotesSidebar({
                   )}
                 </div>
 
-                {/* Threaded replies (Google Docs style) */}
+                {/* Threaded replies */}
                 {replies.length > 0 && (
                   <div className="space-y-1.5 border-t border-border/50 bg-muted/25 px-2.5 py-2">
                     {replies.map((rep) => (

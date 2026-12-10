@@ -213,6 +213,34 @@ describe("ScratchpadStore", () => {
     assert.ok(diff.includes("new ending here"));
   });
 
+  it("updates interactive inputs block and records coalesced pending edits", () => {
+    const store = createStore();
+    store.setDoc("thr_5", {
+      title: "Tuning",
+      blocks: [
+        {
+          id: "cfg",
+          type: "inputs",
+          fields: [
+            { id: "tokens", type: "slider", label: "Max tokens", min: 5, max: 50, defaultValue: 20, unit: "k" },
+            { id: "cache", type: "toggle", label: "Enable cache", defaultValue: true },
+          ],
+        },
+      ],
+    });
+
+    store.updateInputs("thr_5", "cfg", { tokens: 30 });
+    const next = store.updateInputs("thr_5", "cfg", { cache: false });
+
+    assert.equal(next.pendingEdits.length, 1);
+    const chat = formatAnnotationsForChat(next, true);
+    assert.ok(chat.includes("Max tokens=30"));
+    assert.ok(chat.includes("Enable cache=false"));
+
+    const summary = summarizeDocumentForAgent(next);
+    assert.ok(summary.includes("Max tokens=30"));
+  });
+
   it("deletes scratchpad on clear", () => {
     const store = createStore();
     store.setDoc("thr_3", {

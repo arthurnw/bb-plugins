@@ -4,6 +4,7 @@ import {
   ScratchpadDocumentSchema,
   type AnnotationAnchor,
   type ChecklistStatus,
+  type InputValue,
   type ScratchpadAnnotation,
   type ScratchpadBlock,
   type ScratchpadDocument,
@@ -505,6 +506,51 @@ export class ScratchpadStore {
         summary,
       },
       `decision (${blockId})`,
+    );
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  updateInputs(
+    threadId: string,
+    blockId: string,
+    patch: Record<string, InputValue>,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let summary = "";
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "inputs") return block;
+      found = true;
+      const merged = { ...(block.values ?? {}), ...patch };
+      const labelById = new Map(block.fields.map((f) => [f.id, f.label]));
+      const parts = Object.entries(merged).map(
+        ([k, v]) => `${labelById.get(k) ?? k}=${String(v)}`,
+      );
+      summary = `Updated inputs: ${parts.join(", ").slice(0, 320)}`;
+      return { ...block, values: merged };
+    });
+
+    if (!found) {
+      throw new Error(`Inputs block "${blockId}" not found`);
+    }
+
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `inputs (${blockId})`,
+        summary,
+      },
+      `inputs (${blockId})`,
     );
 
     return this.save({

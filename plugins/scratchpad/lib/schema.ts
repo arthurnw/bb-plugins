@@ -184,6 +184,80 @@ export const HtmlBlockSchema = z.object({
   state: z.record(z.string(), z.unknown()).optional(),
 });
 
+export const InputOptionSchema = z.object({
+  value: z.string().min(1).max(120),
+  label: z.string().min(1).max(160),
+  detail: z.string().max(300).optional(),
+});
+
+export const InputFieldSchema = z.discriminatedUnion("type", [
+  z.object({
+    id: z.string().min(1).max(120),
+    type: z.literal("slider"),
+    label: z.string().min(1).max(160),
+    detail: z.string().max(400).optional(),
+    min: z.number().finite(),
+    max: z.number().finite(),
+    step: z.number().finite().positive().optional(),
+    unit: z.string().max(24).optional(),
+    defaultValue: z.number().finite().optional(),
+  }),
+  z.object({
+    id: z.string().min(1).max(120),
+    type: z.literal("toggle"),
+    label: z.string().min(1).max(160),
+    detail: z.string().max(400).optional(),
+    defaultValue: z.boolean().optional(),
+  }),
+  z.object({
+    id: z.string().min(1).max(120),
+    type: z.literal("select"),
+    label: z.string().min(1).max(160),
+    detail: z.string().max(400).optional(),
+    options: z.array(InputOptionSchema).min(1).max(40),
+    defaultValue: z.string().optional(),
+  }),
+  z.object({
+    id: z.string().min(1).max(120),
+    type: z.literal("radio"),
+    label: z.string().min(1).max(160),
+    detail: z.string().max(400).optional(),
+    options: z.array(InputOptionSchema).min(1).max(12),
+    defaultValue: z.string().optional(),
+  }),
+  z.object({
+    id: z.string().min(1).max(120),
+    type: z.literal("text"),
+    label: z.string().min(1).max(160),
+    detail: z.string().max(400).optional(),
+    placeholder: z.string().max(200).optional(),
+    multiline: z.boolean().optional(),
+    defaultValue: z.string().max(2000).optional(),
+  }),
+  z.object({
+    id: z.string().min(1).max(120),
+    type: z.literal("number"),
+    label: z.string().min(1).max(160),
+    detail: z.string().max(400).optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
+    step: z.number().finite().positive().optional(),
+    unit: z.string().max(24).optional(),
+    defaultValue: z.number().finite().optional(),
+  }),
+]);
+export type InputField = z.infer<typeof InputFieldSchema>;
+
+export const InputValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+export type InputValue = z.infer<typeof InputValueSchema>;
+
+export const InputsBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("inputs"),
+  fields: z.array(InputFieldSchema).min(1).max(30),
+  values: z.record(z.string(), InputValueSchema).optional(),
+});
+
 export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
   MarkdownBlockSchema,
   ChecklistBlockSchema,
@@ -196,6 +270,7 @@ export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
   DiagramBlockSchema,
   ImageBlockSchema,
   HtmlBlockSchema,
+  InputsBlockSchema,
 ]);
 export type ScratchpadBlock = z.infer<typeof ScratchpadBlockSchema>;
 

@@ -39,7 +39,8 @@ All blocks require `{ id, type }` and accept an optional `title`.
 8. `chart`: `{ chartType: "bar"|"line"|"area"|"pie"|"scatter", data: [{ ... }], xKey, series: [{ key, label? }], unit?, height? }`
 9. `diagram`: `{ mermaid, caption?, details?: { [nodeId]: string } }`
 10. `image`: `{ src, alt?, caption? }` (`src` may be a workspace/storage/`/tmp` path, `https://`, or `data:image/`; user can drop spatial pin notes on it)
-11. `html`: `{ html, height?, fullBleed?: boolean, state?: {} }` — sandboxed iframe with BB theme CSS variables injected (`--background`, `--foreground`, `--primary`, `--border`, etc.) and `window.scratchpad.{getState(), setState(patch), proposeToChat(text)}`. Set `fullBleed: true` on a single `html` block to take the entire side-panel viewport.
+11. `inputs`: `{ fields: [{ id, type: "slider"|"toggle"|"select"|"radio"|"text"|"number", label, detail?, defaultValue?, min?, max?, step?, unit?, options?: [{ value, label, detail? }], placeholder?, multiline? }], values?: { [fieldId]: string|number|boolean } }` *(two-way interactive form/controls synced to agent)*
+12. `html`: `{ html, height?, fullBleed?: boolean, state?: {} }` — sandboxed iframe with BB theme CSS variables injected (`--background`, `--foreground`, `--primary`, `--border`, etc.) and `window.scratchpad.{getState(), setState(patch), proposeToChat(text)}`. Set `fullBleed: true` on a single `html` block to take the entire side-panel viewport.
 
 ## CLI
 

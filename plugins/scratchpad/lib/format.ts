@@ -194,6 +194,16 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
         .map((c) => `${c.label}=${c.weight}`)
         .join(", ");
       out.push(`- **${label}**: selected=${picked}; weights: ${weights}`);
+    } else if (block.type === "inputs") {
+      const vals = block.fields
+        .map((f) => {
+          const v = block.values?.[f.id] ?? f.defaultValue;
+          return v !== undefined ? `${f.label}=${String(v)}` : null;
+        })
+        .filter((s): s is string => s !== null);
+      out.push(
+        `- **${label}**: ${vals.length > 0 ? vals.join(", ") : "no values set"}`,
+      );
     } else if (block.type === "html") {
       const stateKeys = block.state ? Object.keys(block.state) : [];
       out.push(

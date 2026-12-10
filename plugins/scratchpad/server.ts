@@ -14,6 +14,7 @@ import { summarizeDocumentForAgent } from "./lib/format.ts";
 import {
   AnnotationAnchorSchema,
   ChecklistStatusSchema,
+  InputValueSchema,
   SCRATCHPAD_CHANNEL,
   ScratchpadBlockSchema,
   ScratchpadDocumentSchema,
@@ -43,6 +44,14 @@ export const rpcContract = defineRpcContract({
       blockId: z.string().min(1),
       weights: z.record(z.string(), z.number().finite()).optional(),
       selectedOptionId: z.string().nullable().optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  updateInputs: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      values: z.record(z.string(), InputValueSchema),
     }),
     output: ScratchpadDocumentSchema,
   },
@@ -285,6 +294,11 @@ export default function plugin(bb: BbPluginApi) {
         weights,
         selectedOptionId,
       });
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateInputs: ({ threadId, blockId, values }) => {
+      const doc = store.updateInputs(threadId, blockId, values);
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },

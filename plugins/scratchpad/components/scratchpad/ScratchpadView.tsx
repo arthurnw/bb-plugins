@@ -21,6 +21,7 @@ import {
   SCRATCHPAD_CHANNEL,
   type AnnotationAnchor,
   type ChecklistStatus,
+  type InputValue,
   type ScratchpadBlock,
   type ScratchpadDocument,
   type ScratchpadUpdateSignal,
@@ -45,6 +46,7 @@ import { DiagramBlock } from "./blocks/DiagramBlock";
 import { DiffBlock } from "./blocks/DiffBlock";
 import { HtmlBlock } from "./blocks/HtmlBlock";
 import { ImageBlock } from "./blocks/ImageBlock";
+import { InputsBlock } from "./blocks/InputsBlock";
 import { MarkdownBlock } from "./blocks/MarkdownBlock";
 import { MetricsBlock } from "./blocks/MetricsBlock";
 import { TableBlock } from "./blocks/TableBlock";
@@ -375,6 +377,23 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     }
   }
 
+  async function handleUpdateInputs(
+    blockId: string,
+    values: Record<string, InputValue>,
+  ) {
+    try {
+      const next = await rpc.call("updateInputs", {
+        threadId,
+        blockId,
+        values,
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not update inputs" });
+    }
+  }
+
   async function handleUpdateHtmlState(
     blockId: string,
     state: Record<string, unknown>,
@@ -644,6 +663,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           onEditTableCell: (rowIndex, colKey, value) =>
             void handleUpdateTableCell(block.id, rowIndex, colKey, value),
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
+          onUpdateInputs: (values) => void handleUpdateInputs(block.id, values),
           onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
           onProposeToChat: (text) => handleInsertToComposer(text),
           onAnnotate: (anchor) => openComposer(block.id, anchor),
@@ -1048,8 +1068,6 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             threadId={threadId}
             blocks={doc.blocks}
             annotations={doc.annotations}
-            showResolved={showResolved}
-            onToggleShowResolved={() => setShowResolved((v) => !v)}
             onResolve={(id, resolved) =>
               void handleResolveAnnotation(id, resolved)
             }
@@ -1162,6 +1180,7 @@ function renderBlockBody(
       weights?: Record<string, number>;
       selectedOptionId?: string | null;
     }) => void;
+    onUpdateInputs: (values: Record<string, InputValue>) => void;
     onUpdateHtmlState: (state: Record<string, unknown>) => void;
     onProposeToChat: (text: string) => void;
     onAnnotate: (anchor: AnnotationAnchor) => void;
@@ -1239,6 +1258,14 @@ function renderBlockBody(
           threadId={handlers.threadId}
           block={block}
           annotations={handlers.annotations}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "inputs":
+      return (
+        <InputsBlock
+          block={block}
+          onUpdateValues={handlers.onUpdateInputs}
           onAnnotate={handlers.onAnnotate}
         />
       );
