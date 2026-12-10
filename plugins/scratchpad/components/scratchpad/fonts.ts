@@ -2,9 +2,11 @@ export type HeadingFontId =
   | "match"
   | "geist"
   | "inter"
-  | "cal-sans"
+  | "plus-jakarta-sans"
+  | "rethink-sans"
   | "hedvig-serif"
   | "instrument-serif"
+  | "crimson-pro"
   | "sentient"
   | "halant";
 
@@ -13,13 +15,16 @@ export type BodyFontId =
   | "geist"
   | "inter"
   | "general-sans"
-  | "satoshi";
+  | "dm-sans"
+  | "plus-jakarta-sans"
+  | "spectral";
 
 export type MonoFontId =
   | "system-mono"
   | "geist-mono"
   | "jetbrains-mono"
-  | "ibm-plex-mono";
+  | "ibm-plex-mono"
+  | "space-mono";
 
 export interface FontOption<T extends string = string> {
   id: T;
@@ -53,11 +58,18 @@ export const HEADING_FONTS: FontOption<HeadingFontId>[] = [
       "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
   },
   {
-    id: "cal-sans",
-    label: "Cal Sans",
-    family: '"Cal Sans", "Inter", -apple-system, sans-serif',
+    id: "plus-jakarta-sans",
+    label: "Plus Jakarta Sans",
+    family: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif',
     stylesheetUrl:
-      "https://fonts.googleapis.com/css2?family=Cal+Sans&display=swap",
+      "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+  },
+  {
+    id: "rethink-sans",
+    label: "Rethink Sans",
+    family: '"Rethink Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+    stylesheetUrl:
+      "https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@500;600;700&display=swap",
   },
   {
     id: "hedvig-serif",
@@ -66,6 +78,13 @@ export const HEADING_FONTS: FontOption<HeadingFontId>[] = [
     stylesheetUrl:
       "https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif:opsz@12..24&display=swap",
     headingWeight: "400",
+  },
+  {
+    id: "crimson-pro",
+    label: "Crimson Pro",
+    family: '"Crimson Pro", Georgia, serif',
+    stylesheetUrl:
+      "https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@500;600;700&display=swap",
   },
   {
     id: "instrument-serif",
@@ -120,11 +139,25 @@ export const BODY_FONTS: FontOption<BodyFontId>[] = [
       "https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&display=swap",
   },
   {
-    id: "satoshi",
-    label: "Satoshi",
-    family: '"Satoshi", -apple-system, BlinkMacSystemFont, sans-serif',
+    id: "dm-sans",
+    label: "DM Sans",
+    family: '"DM Sans", -apple-system, BlinkMacSystemFont, sans-serif',
     stylesheetUrl:
-      "https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap",
+      "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap",
+  },
+  {
+    id: "plus-jakarta-sans",
+    label: "Plus Jakarta Sans",
+    family: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+    stylesheetUrl:
+      "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+  },
+  {
+    id: "spectral",
+    label: "Spectral",
+    family: '"Spectral", Georgia, serif',
+    stylesheetUrl:
+      "https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,500;0,600;1,400&display=swap",
   },
 ];
 
@@ -156,6 +189,13 @@ export const MONO_FONTS: FontOption<MonoFontId>[] = [
     stylesheetUrl:
       "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap",
   },
+  {
+    id: "space-mono",
+    label: "Space Mono",
+    family: '"Space Mono", ui-monospace, SFMono-Regular, monospace',
+    stylesheetUrl:
+      "https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap",
+  },
 ];
 
 export interface FontPairing {
@@ -183,6 +223,36 @@ export const FONT_PAIRINGS: FontPairing[] = [
     },
   },
   {
+    id: "classic-editorial",
+    label: "Classic Editorial",
+    subtitle: "Crimson Pro · DM Sans",
+    prefs: {
+      heading: "crimson-pro",
+      body: "dm-sans",
+      mono: "ibm-plex-mono",
+    },
+  },
+  {
+    id: "contemporary-memo",
+    label: "Contemporary Memo",
+    subtitle: "Rethink Sans · Spectral",
+    prefs: {
+      heading: "rethink-sans",
+      body: "spectral",
+      mono: "jetbrains-mono",
+    },
+  },
+  {
+    id: "friendly-tech",
+    label: "Friendly Tech",
+    subtitle: "Plus Jakarta · Space Mono",
+    prefs: {
+      heading: "plus-jakarta-sans",
+      body: "plus-jakarta-sans",
+      mono: "space-mono",
+    },
+  },
+  {
     id: "warm-minimal",
     label: "Warm Minimal",
     subtitle: "Sentient · General Sans",
@@ -191,12 +261,6 @@ export const FONT_PAIRINGS: FontPairing[] = [
       body: "general-sans",
       mono: "ibm-plex-mono",
     },
-  },
-  {
-    id: "bold-display",
-    label: "Bold Display",
-    subtitle: "Cal Sans · Satoshi",
-    prefs: { heading: "cal-sans", body: "satoshi", mono: "geist-mono" },
   },
   {
     id: "system",

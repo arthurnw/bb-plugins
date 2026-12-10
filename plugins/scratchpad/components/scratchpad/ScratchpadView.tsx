@@ -119,6 +119,29 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+function ChevronSvg({
+  dir,
+  className = "size-3.5",
+}: {
+  dir: "left" | "right";
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d={dir === "left" ? "M10 3.5 5.5 8 10 12.5" : "M6 3.5 10.5 8 6 12.5"} />
+    </svg>
+  );
+}
+
 interface ScratchpadViewProps {
   threadId: string;
 }
@@ -1031,7 +1054,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                       onClick={() => setSettingsView("main")}
                       className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left font-medium text-foreground hover:bg-muted"
                     >
-                      <Icon name="ChevronLeft" className="size-3.5" />
+                      <ChevronSvg dir="left" className="size-3.5 shrink-0" />
                       <span>Fonts</span>
                     </button>
 
@@ -1187,7 +1210,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                         <span className="max-w-24 truncate">
                           {fontPrefsSummary(fontPrefs)}
                         </span>
-                        <Icon name="ChevronRight" className="size-3" />
+                        <ChevronSvg dir="right" className="size-3.5 shrink-0" />
                       </span>
                     </button>
 
