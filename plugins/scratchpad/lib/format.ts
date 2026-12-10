@@ -1,8 +1,8 @@
 import type {
   AnnotationAnchor,
-  ScratchpadAnnotation,
   ScratchpadBlock,
   ScratchpadDocument,
+  ScratchpadPendingEdit,
 } from "./schema.ts";
 
 export function formatAnchorLabel(anchor?: AnnotationAnchor): string | null {
@@ -35,6 +35,17 @@ export function blockLabel(block: ScratchpadBlock | undefined, blockId: string):
   return `${block.type} (${block.id})`;
 }
 
+export function formatSingleEditForChat(
+  title: string,
+  edit: Pick<ScratchpadPendingEdit, "target" | "summary" | "before" | "after">,
+): string {
+  const diff =
+    edit.before !== undefined && edit.after !== undefined && edit.before !== edit.after
+      ? ` (“${edit.before.slice(0, 140)}” → “${edit.after.slice(0, 140)}”)`
+      : "";
+  return `Updated Scratchpad "${title}" — [${edit.target}] ${edit.summary}${diff}`;
+}
+
 export function formatAnnotationsForChat(
   doc: ScratchpadDocument,
   onlyUnresolved = true,
@@ -43,11 +54,30 @@ export function formatAnnotationsForChat(
   const notes = doc.annotations.filter((a) =>
     onlyUnresolved ? !a.resolved : true,
   );
+  const edits = doc.pendingEdits ?? [];
 
   const lines: string[] = [];
-  lines.push(`Notes from Scratchpad "${doc.title}":`);
+  lines.push(`Updates from Scratchpad "${doc.title}":`);
+
+  if (edits.length > 0) {
+    lines.push("");
+    lines.push(`### Manual edits (${edits.length})`);
+    for (const edit of edits) {
+      const diff =
+        edit.before !== undefined &&
+        edit.after !== undefined &&
+        edit.before !== edit.after
+          ? ` (“${edit.before.slice(0, 140)}” → “${edit.after.slice(0, 140)}”)`
+          : "";
+      lines.push(`- [${edit.target}] ${edit.summary}${diff}`);
+    }
+  }
 
   if (notes.length > 0) {
+    if (edits.length > 0) {
+      lines.push("");
+      lines.push(`### Notes (${notes.length})`);
+    }
     for (const note of notes) {
       const target = blockLabel(blocksById.get(note.blockId), note.blockId);
       const anchor = formatAnchorLabel(note.anchor);
@@ -69,7 +99,7 @@ export function formatAnnotationsForChat(
           `- [${blockLabel(block, block.id)}] Selected option: ${opt.name}`,
         );
       }
-    } else if (block.type === "checklist" && notes.length === 0) {
+    } else if (block.type === "checklist" && notes.length === 0 && edits.length === 0) {
       const done = block.items.filter((i) => i.status === "done");
       if (done.length > 0) {
         lines.push(
@@ -121,6 +151,21 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
       );
     } else {
       out.push(`- **${label}**`);
+    }
+  }
+
+  const pendingEdits = doc.pendingEdits ?? [];
+  if (pendingEdits.length > 0) {
+    out.push("");
+    out.push(`## Manual user edits since last read (${pendingEdits.length})`);
+    for (const edit of pendingEdits) {
+      const diff =
+        edit.before !== undefined &&
+        edit.after !== undefined &&
+        edit.before !== edit.after
+          ? ` (“${edit.before.slice(0, 160)}” → “${edit.after.slice(0, 160)}”)`
+          : "";
+      out.push(`- [${edit.target}] ${edit.summary}${diff}`);
     }
   }
 

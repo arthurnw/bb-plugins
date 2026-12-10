@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
 import type {
   AnnotationAnchor,
   ChecklistStatus,
@@ -43,15 +45,28 @@ const STATUS_META: Record<
 
 interface ChecklistBlockProps {
   block: ChecklistBlockData;
+  editMode?: boolean;
   onToggleItem: (itemId: string, nextStatus: ChecklistStatus) => void;
+  onEditChecklist?: (
+    action:
+      | { kind: "add"; title: string; detail?: string }
+      | { kind: "edit"; itemId: string; title: string; detail?: string }
+      | { kind: "remove"; itemId: string },
+  ) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }
 
 export function ChecklistBlock({
   block,
+  editMode = false,
   onToggleItem,
+  onEditChecklist,
   onAnnotate,
 }: ChecklistBlockProps) {
+  const [newTitle, setNewTitle] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+
   const doneCount = block.items.filter((i) => i.status === "done").length;
   const total = block.items.length;
   const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
@@ -90,15 +105,51 @@ export function ChecklistBlock({
               </button>
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`text-sm leading-snug ${
-                      item.status === "done"
-                        ? "text-muted-foreground line-through"
-                        : "text-foreground"
-                    }`}
-                  >
-                    {item.title}
-                  </span>
+                  {editMode && editingId === item.id && onEditChecklist ? (
+                    <Input
+                      autoFocus
+                      value={editingTitle}
+                      onChange={(e) => setEditingTitle(e.target.value)}
+                      onBlur={() => {
+                        const trimmed = editingTitle.trim();
+                        if (trimmed && trimmed !== item.title) {
+                          onEditChecklist({
+                            kind: "edit",
+                            itemId: item.id,
+                            title: trimmed,
+                          });
+                        }
+                        setEditingId(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.currentTarget.blur();
+                        } else if (e.key === "Escape") {
+                          setEditingId(null);
+                        }
+                      }}
+                      className="h-6 flex-1 text-xs"
+                    />
+                  ) : (
+                    <span
+                      onClick={() => {
+                        if (!editMode || !onEditChecklist) return;
+                        setEditingId(item.id);
+                        setEditingTitle(item.title);
+                      }}
+                      className={`text-sm leading-snug ${
+                        editMode && onEditChecklist
+                          ? "cursor-text rounded-xs px-0.5 -mx-0.5 hover:bg-primary/10"
+                          : ""
+                      } ${
+                        item.status === "done"
+                          ? "text-muted-foreground line-through"
+                          : "text-foreground"
+                      }`}
+                    >
+                      {item.title}
+                    </span>
+                  )}
                   {item.tag && (
                     <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                       {item.tag}
@@ -133,26 +184,71 @@ export function ChecklistBlock({
                   </div>
                 )}
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
-                aria-label="Note on this item"
-                onClick={() =>
-                  onAnnotate({
-                    kind: "item",
-                    itemId: item.id,
-                    label: item.title,
-                  })
-                }
-              >
-                <Icon name="MessageSquarePlus" className="size-3" />
-              </Button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {editMode && onEditChecklist && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-6 text-muted-foreground hover:text-destructive"
+                    aria-label={`Remove ${item.title}`}
+                    onClick={() =>
+                      onEditChecklist({ kind: "remove", itemId: item.id })
+                    }
+                  >
+                    <Icon name="Trash2" className="size-3" />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                  aria-label="Note on this item"
+                  onClick={() =>
+                    onAnnotate({
+                      kind: "item",
+                      itemId: item.id,
+                      label: item.title,
+                    })
+                  }
+                >
+                  <Icon name="MessageSquarePlus" className="size-3" />
+                </Button>
+              </div>
             </li>
           );
         })}
       </ul>
+
+      {editMode && onEditChecklist && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = newTitle.trim();
+            if (!trimmed) return;
+            onEditChecklist({ kind: "add", title: trimmed });
+            setNewTitle("");
+          }}
+          className="flex items-center gap-1.5 pt-1"
+        >
+          <Input
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="Add checklist item…"
+            className="h-7 text-xs"
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            className="h-7 shrink-0 px-2.5 text-xs"
+            disabled={!newTitle.trim()}
+          >
+            Add
+          </Button>
+        </form>
+      )}
     </div>
   );
 }

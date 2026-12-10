@@ -8,13 +8,29 @@ type TableBlockData = Extract<ScratchpadBlock, { type: "table" }>;
 
 interface TableBlockProps {
   block: TableBlockData;
+  editMode?: boolean;
+  onEditCell?: (
+    rowIndex: number,
+    colKey: string,
+    value: string | number | boolean | null,
+  ) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }
 
-export function TableBlock({ block, onAnnotate }: TableBlockProps) {
+export function TableBlock({
+  block,
+  editMode = false,
+  onEditCell,
+  onAnnotate,
+}: TableBlockProps) {
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [editingCell, setEditingCell] = useState<{
+    rowIndex: number;
+    colKey: string;
+    value: string;
+  } | null>(null);
 
   const searchable = block.searchable ?? block.rows.length > 8;
   const sortable = block.sortable ?? true;
@@ -123,10 +139,29 @@ export function TableBlock({ block, onAnnotate }: TableBlockProps) {
                 >
                   {block.columns.map((col) => {
                     const val = row[col.key];
+                    const isEditing =
+                      editMode &&
+                      editingCell?.rowIndex === originalIndex &&
+                      editingCell?.colKey === col.key;
                     return (
                       <td
                         key={col.key}
+                        onClick={() => {
+                          if (!editMode || !onEditCell || isEditing) return;
+                          setEditingCell({
+                            rowIndex: originalIndex,
+                            colKey: col.key,
+                            value:
+                              val === null || val === undefined
+                                ? ""
+                                : String(val),
+                          });
+                        }}
                         className={`px-2.5 py-1.5 text-foreground ${
+                          editMode && onEditCell
+                            ? "cursor-text hover:bg-primary/5"
+                            : ""
+                        } ${
                           col.align === "right"
                             ? "text-right tabular-nums"
                             : col.align === "center"
@@ -134,7 +169,36 @@ export function TableBlock({ block, onAnnotate }: TableBlockProps) {
                               : "text-left"
                         }`}
                       >
-                        {val === null || val === undefined ? (
+                        {isEditing && onEditCell ? (
+                          <input
+                            autoFocus
+                            value={editingCell.value}
+                            onChange={(e) =>
+                              setEditingCell((cur) =>
+                                cur ? { ...cur, value: e.target.value } : null,
+                              )
+                            }
+                            onBlur={() => {
+                              const prevStr =
+                                val === null || val === undefined
+                                  ? ""
+                                  : String(val);
+                              if (editingCell.value !== prevStr) {
+                                onEditCell(
+                                  originalIndex,
+                                  col.key,
+                                  editingCell.value,
+                                );
+                              }
+                              setEditingCell(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") e.currentTarget.blur();
+                              else if (e.key === "Escape") setEditingCell(null);
+                            }}
+                            className="w-full rounded border border-primary/50 bg-background px-1 py-0.5 text-xs text-foreground focus:outline-none"
+                          />
+                        ) : val === null || val === undefined ? (
                           <span className="text-muted-foreground">—</span>
                         ) : typeof val === "boolean" ? (
                           val ? "Yes" : "No"

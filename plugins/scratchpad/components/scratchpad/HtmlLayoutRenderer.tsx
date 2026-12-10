@@ -119,9 +119,88 @@ function isSafeHref(href: string): boolean {
   );
 }
 
+const EDITABLE_TEXT_TAGS = new Set([
+  "p",
+  "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "blockquote",
+  "dt",
+  "dd",
+  "figcaption",
+  "div",
+]);
+
+const CONTAINER_ONLY_DESCENDANTS = new Set([
+  "block",
+  "div",
+  "section",
+  "article",
+  "ul",
+  "ol",
+  "table",
+  "details",
+  "header",
+  "footer",
+  "main",
+  "aside",
+  "nav",
+]);
+
+function isEditableTextElement(el: Element): boolean {
+  const tag = el.tagName.toLowerCase();
+  if (!EDITABLE_TEXT_TAGS.has(tag)) return false;
+  if (!el.textContent?.trim()) return false;
+  for (const desc of Array.from(el.querySelectorAll("*"))) {
+    if (CONTAINER_ONLY_DESCENDANTS.has(desc.tagName.toLowerCase())) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function patchLayoutNodeText(
+  layout: string,
+  nodePath: number[],
+  nextText: string,
+): { layout: string; before: string; after: string } | null {
+  const normalized = normalizeBlockTags(layout);
+  const doc = new DOMParser().parseFromString(normalized, "text/html");
+  // Preserve <style> tags separately so indices match our render walk (which removes <style> before walking)
+  const styles: string[] = [];
+  for (const styleEl of Array.from(doc.querySelectorAll("style"))) {
+    styles.push(styleEl.outerHTML);
+    styleEl.remove();
+  }
+
+  let current: Node | undefined = doc.body;
+  for (const idx of nodePath) {
+    current = current?.childNodes[idx];
+    if (!current) return null;
+  }
+  if (current.nodeType !== Node.ELEMENT_NODE) return null;
+  const targetEl = current as Element;
+  const before = (targetEl.textContent ?? "").trim();
+  const after = nextText.trim();
+  if (before === after) return null;
+
+  targetEl.textContent = after;
+  const rebuilt = `${styles.join("")}${doc.body.innerHTML}`;
+  return { layout: rebuilt, before, after };
+}
+
 interface HtmlLayoutRendererProps {
   layout: string;
   scopeId: string;
+  editMode?: boolean;
+  onUpdateLayout?: (
+    nextLayout: string,
+    meta: { summary: string; before: string; after: string },
+  ) => void;
   renderBlock: (
     blockId: string,
     opts: { framed: boolean },
@@ -146,6 +225,8 @@ export function extractReferencedBlockIds(layout: string): Set<string> {
 export function HtmlLayoutRenderer({
   layout,
   scopeId,
+  editMode = false,
+  onUpdateLayout,
   renderBlock,
   onAnnotateCanvas,
 }: HtmlLayoutRendererProps) {
@@ -170,7 +251,7 @@ export function HtmlLayoutRenderer({
 
     let keyCounter = 0;
 
-    function convertNode(node: Node): ReactNode {
+    function convertNode(node: Node, nodePath: number[]): ReactNode {
       if (node.nodeType === Node.TEXT_NODE) {
         return node.textContent;
       }
@@ -241,9 +322,41 @@ export function HtmlLayoutRenderer({
         return createElement(tag, props);
       }
 
+      const canEditInline =
+        editMode && Boolean(onUpdateLayout) && isEditableTextElement(el);
+
+      if (canEditInline) {
+        const pathCopy = [...nodePath];
+        const existingClass =
+          typeof props.className === "string" ? props.className : "";
+        props.className = `${existingClass} rounded-xs outline-1 outline-dashed outline-transparent hover:outline-primary/50 focus:outline-primary focus:bg-primary/5 px-0.5 -mx-0.5 transition-colors cursor-text`.trim();
+        props.contentEditable = true;
+        props.suppressContentEditableWarning = true;
+        props.onBlur = (e: React.FocusEvent<HTMLElement>) => {
+          const nextText = e.currentTarget.textContent ?? "";
+          const patched = patchLayoutNodeText(layout, pathCopy, nextText);
+          if (patched && onUpdateLayout) {
+            onUpdateLayout(patched.layout, {
+              summary: `Edited <${tag}> text`,
+              before: patched.before,
+              after: patched.after,
+            });
+          }
+        };
+        props.onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        };
+        // Render plain text inside editable leaf so React and contentEditable stay in sync
+        return createElement(tag, props, el.textContent ?? "");
+      }
+
       const children: ReactNode[] = [];
-      for (const child of Array.from(el.childNodes)) {
-        const rendered = convertNode(child);
+      const childList = Array.from(el.childNodes);
+      for (let i = 0; i < childList.length; i++) {
+        const rendered = convertNode(childList[i], [...nodePath, i]);
         if (rendered !== null && rendered !== undefined && rendered !== "") {
           children.push(rendered);
         }
@@ -252,15 +365,16 @@ export function HtmlLayoutRenderer({
       return createElement(tag, props, ...children);
     }
 
-    const nodes = Array.from(doc.body.childNodes)
-      .map(convertNode)
+    const bodyChildren = Array.from(doc.body.childNodes);
+    const nodes = bodyChildren
+      .map((child, idx) => convertNode(child, [idx]))
       .filter((n) => n !== null && n !== undefined);
 
     return {
       scopedCss: styleTexts.join("\n"),
       nodes,
     };
-  }, [layout, safeScopeId, renderBlock]);
+  }, [layout, safeScopeId, editMode, onUpdateLayout, renderBlock]);
 
   function captureSelection() {
     const sel = window.getSelection();

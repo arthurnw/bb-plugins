@@ -12,7 +12,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { blockLabel, formatAnnotationsForChat } from "@/lib/format";
+import {
+  blockLabel,
+  formatAnnotationsForChat,
+  formatSingleEditForChat,
+} from "@/lib/format";
 import {
   SCRATCHPAD_CHANNEL,
   type AnnotationAnchor,
@@ -97,6 +101,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
 
   const themePrefKey = `${pluginId}:theme`;
   const noteModePrefKey = `${pluginId}:noteMode`;
+  const autoNotifyPrefKey = `${pluginId}:autoNotify`;
 
   const [themeId, setThemeId] = useState<ScratchpadThemeId>(() =>
     readPref(themePrefKey, SCRATCHPAD_THEME_ORDER, "paper"),
@@ -104,6 +109,12 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const [annotationMode, setAnnotationMode] = useState<AnnotationDisplayMode>(
     () => readPref(noteModePrefKey, ANNOTATION_MODE_ORDER, "sidebar"),
   );
+  const [autoNotify, setAutoNotify] = useState<boolean>(
+    () => readPref(autoNotifyPrefKey, ["true", "false"], "false") === "true",
+  );
+  const [editMode, setEditMode] = useState(false);
+  const [sourceEditorOpen, setSourceEditorOpen] = useState(false);
+  const [sourceDraft, setSourceDraft] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -159,6 +170,39 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     if (next === "sidebar") setSidebarOpen(true);
   }
 
+  function toggleAutoNotify() {
+    setAutoNotify((cur) => {
+      const next = !cur;
+      try {
+        localStorage.setItem(autoNotifyPrefKey, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
+
+  async function maybeAutoNotifyEdit(nextDoc: ScratchpadDocument) {
+    if (!autoNotify) return;
+    const latest = nextDoc.pendingEdits?.[nextDoc.pendingEdits.length - 1];
+    if (!latest) return;
+    try {
+      const text = formatSingleEditForChat(nextDoc.title, latest);
+      await sdk.threads.send({
+        threadId,
+        mode: "auto",
+        input: [{ type: "text", text, mentions: [] }],
+      });
+      const cleared = await rpc.call("clearPendingEdits", { threadId });
+      if (cleared) setDoc(cleared);
+      toast.success("Notified agent of edit");
+    } catch (error) {
+      showErrorToast({
+        error,
+        fallbackMessage: "Edit saved, but could not notify agent",
+      });
+    }
+  }
   const load = useCallback(async () => {
     try {
       const next = await rpc.call("get", { threadId });
@@ -209,8 +253,84 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         status,
       });
       setDoc(next);
+      void maybeAutoNotifyEdit(next);
     } catch (error) {
       showErrorToast({ error, fallbackMessage: "Could not update item" });
+    }
+  }
+
+  async function handleEditChecklist(
+    blockId: string,
+    action:
+      | { kind: "add"; title: string; detail?: string }
+      | { kind: "edit"; itemId: string; title: string; detail?: string }
+      | { kind: "remove"; itemId: string },
+  ) {
+    try {
+      const next = await rpc.call("editChecklist", {
+        threadId,
+        blockId,
+        action,
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not edit checklist" });
+    }
+  }
+
+  async function handleUpdateMarkdown(blockId: string, content: string) {
+    try {
+      const next = await rpc.call("updateMarkdown", {
+        threadId,
+        blockId,
+        content,
+      });
+      setDoc(next);
+      toast.success("Saved markdown");
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not save markdown" });
+    }
+  }
+
+  async function handleUpdateTableCell(
+    blockId: string,
+    rowIndex: number,
+    colKey: string,
+    value: string | number | boolean | null,
+  ) {
+    try {
+      const next = await rpc.call("updateTableCell", {
+        threadId,
+        blockId,
+        rowIndex,
+        colKey,
+        value,
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not update cell" });
+    }
+  }
+
+  async function handleUpdateLayout(
+    layout: string,
+    meta?: { summary?: string; before?: string; after?: string },
+  ) {
+    try {
+      const next = await rpc.call("updateLayout", {
+        threadId,
+        layout,
+        ...(meta?.summary !== undefined ? { summary: meta.summary } : {}),
+        ...(meta?.before !== undefined ? { before: meta.before } : {}),
+        ...(meta?.after !== undefined ? { after: meta.after } : {}),
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not save layout edit" });
     }
   }
 
@@ -331,6 +451,10 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         mode: "auto",
         input: [{ type: "text", text: payload, mentions: [] }],
       });
+      if ((doc.pendingEdits ?? []).length > 0) {
+        const cleared = await rpc.call("clearPendingEdits", { threadId });
+        if (cleared) setDoc(cleared);
+      }
       toast.success("Sent to agent");
     } catch (error) {
       showErrorToast({ error, fallbackMessage: "Could not send notes" });
@@ -396,6 +520,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
 
   const unresolvedCount = doc.annotations.filter((a) => !a.resolved).length;
   const resolvedCount = doc.annotations.length - unresolvedCount;
+  const pendingEditCount = (doc.pendingEdits ?? []).length;
+  const totalPendingCount = unresolvedCount + pendingEditCount;
   const blockIds = new Set(doc.blocks.map((b) => b.id));
   const canvasAnnotations = doc.annotations.filter(
     (a) => a.blockId === "__canvas__",
@@ -466,11 +592,16 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       >
         {renderBlockBody(block, {
           threadId,
+          editMode,
           themeMode: activeTheme.mode,
           themeVars: activeTheme.vars,
           annotations: blockNotes,
           onToggleChecklist: (itemId, status) =>
             void handleToggleChecklist(block.id, itemId, status),
+          onEditChecklist: (action) => void handleEditChecklist(block.id, action),
+          onSaveMarkdown: (content) => void handleUpdateMarkdown(block.id, content),
+          onEditTableCell: (rowIndex, colKey, value) =>
+            void handleUpdateTableCell(block.id, rowIndex, colKey, value),
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
           onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
           onProposeToChat: (text) => handleInsertToComposer(text),
@@ -499,6 +630,12 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             <h2 className="truncate text-sm font-semibold text-foreground">
               {doc.title}
             </h2>
+            {pendingEditCount > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                <Icon name="Pencil" className="size-2.5" />
+                {pendingEditCount} {pendingEditCount === 1 ? "edit" : "edits"}
+              </span>
+            )}
             {unresolvedCount > 0 && (
               <button
                 type="button"
@@ -533,6 +670,24 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {/* Edit in place toggle */}
+          {!isFullBleedHtml && (
+            <Button
+              type="button"
+              variant={editMode ? "secondary" : "ghost"}
+              size="icon"
+              className={`size-7 ${
+                editMode
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              aria-label={editMode ? "Exit edit mode" : "Edit in place"}
+              onClick={() => setEditMode((v) => !v)}
+            >
+              <Icon name="Pencil" className="size-3.5" />
+            </Button>
+          )}
+
           {/* Expand / collapse side rail (shown only in side rail mode) */}
           {annotationMode === "sidebar" && !isFullBleedHtml && (
             <Button
@@ -624,6 +779,34 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 )}
 
                 <div className="my-1 border-t border-border/60" />
+
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Editing
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleAutoNotify}
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <span>Auto-notify agent</span>
+                  {autoNotify && <Icon name="Check" className="size-3.5 text-primary" />}
+                </button>
+                {doc.layout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setSourceDraft(doc.layout ?? "");
+                      setSourceEditorOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Icon name="Code" className="size-3.5" />
+                    <span>Edit HTML source</span>
+                  </button>
+                )}
+
+                <div className="my-1 border-t border-border/60" />
                 <button
                   type="button"
                   onClick={() => {
@@ -660,7 +843,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             onClick={() => void handleSendToAgent()}
           >
             <Icon name="ArrowUp" className="size-3" />
-            Send{unresolvedCount > 0 ? ` (${unresolvedCount})` : ""}
+            Send{totalPendingCount > 0 ? ` (${totalPendingCount})` : ""}
           </Button>
         </div>
       </header>
@@ -684,9 +867,30 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             ref={scrollContainerRef}
             className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-4"
           >
+            {editMode && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs text-foreground">
+                <span>
+                  <strong>Edit mode:</strong> click any text, checklist item, or table cell to edit in place.
+                  {autoNotify ? " Auto-notify is on." : " Edits batch until you click Send."}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => setEditMode(false)}
+                >
+                  Done
+                </Button>
+              </div>
+            )}
             <HtmlLayoutRenderer
               layout={doc.layout}
               scopeId={threadId}
+              editMode={editMode}
+              onUpdateLayout={(nextLayout, meta) =>
+                void handleUpdateLayout(nextLayout, meta)
+              }
               renderBlock={(blockId, { framed }) => {
                 const block = blocksById.get(blockId);
                 if (!block) return null;
@@ -802,6 +1006,62 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           }
         />
       )}
+
+      {/* Raw HTML layout source editor modal */}
+      {sourceEditorOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-xs"
+          onClick={() => setSourceEditorOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-[75vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-border px-3 py-2">
+              <span className="text-xs font-semibold text-foreground">
+                Edit HTML Layout Source
+              </span>
+              <button
+                type="button"
+                onClick={() => setSourceEditorOpen(false)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <Icon name="X" className="size-3.5" />
+              </button>
+            </div>
+            <textarea
+              value={sourceDraft}
+              onChange={(e) => setSourceDraft(e.target.value)}
+              className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-xs text-foreground focus:outline-none"
+            />
+            <div className="flex items-center justify-end gap-2 border-t border-border px-3 py-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => setSourceEditorOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 px-3 text-xs"
+                onClick={async () => {
+                  await handleUpdateLayout(sourceDraft, {
+                    summary: "Edited HTML layout source",
+                  });
+                  setSourceEditorOpen(false);
+                  toast.success("Saved HTML layout");
+                }}
+              >
+                Save layout
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -810,10 +1070,23 @@ function renderBlockBody(
   block: ScratchpadBlock,
   handlers: {
     threadId: string;
+    editMode: boolean;
     themeMode: "light" | "dark" | "inherit";
     themeVars: Record<string, string>;
     annotations: ScratchpadDocument["annotations"];
     onToggleChecklist: (itemId: string, status: ChecklistStatus) => void;
+    onEditChecklist: (
+      action:
+        | { kind: "add"; title: string; detail?: string }
+        | { kind: "edit"; itemId: string; title: string; detail?: string }
+        | { kind: "remove"; itemId: string },
+    ) => void;
+    onSaveMarkdown: (content: string) => void;
+    onEditTableCell: (
+      rowIndex: number,
+      colKey: string,
+      value: string | number | boolean | null,
+    ) => void;
     onUpdateDecision: (patch: {
       weights?: Record<string, number>;
       selectedOptionId?: string | null;
@@ -827,13 +1100,20 @@ function renderBlockBody(
   switch (block.type) {
     case "markdown":
       return (
-        <MarkdownBlock block={block} onAnnotate={handlers.onAnnotate} />
+        <MarkdownBlock
+          block={block}
+          editMode={handlers.editMode}
+          onSaveContent={handlers.onSaveMarkdown}
+          onAnnotate={handlers.onAnnotate}
+        />
       );
     case "checklist":
       return (
         <ChecklistBlock
           block={block}
+          editMode={handlers.editMode}
           onToggleItem={handlers.onToggleChecklist}
+          onEditChecklist={handlers.onEditChecklist}
           onAnnotate={handlers.onAnnotate}
         />
       );
@@ -842,7 +1122,14 @@ function renderBlockBody(
         <MetricsBlock block={block} onAnnotate={handlers.onAnnotate} />
       );
     case "table":
-      return <TableBlock block={block} onAnnotate={handlers.onAnnotate} />;
+      return (
+        <TableBlock
+          block={block}
+          editMode={handlers.editMode}
+          onEditCell={handlers.onEditTableCell}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
     case "decision":
       return (
         <DecisionBlock

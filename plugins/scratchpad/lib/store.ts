@@ -7,6 +7,7 @@ import {
   type ScratchpadAnnotation,
   type ScratchpadBlock,
   type ScratchpadDocument,
+  type ScratchpadPendingEdit,
 } from "./schema.ts";
 
 export const MIGRATIONS = [
@@ -100,6 +101,7 @@ export class ScratchpadStore {
       ...(nextLayout !== undefined ? { layout: nextLayout } : {}),
       blocks: input.blocks,
       annotations,
+      pendingEdits: [],
       revision,
       updatedAt: now,
       lastAgentReadRevision: revision,
@@ -137,6 +139,7 @@ export class ScratchpadStore {
       ...(existing?.layout !== undefined ? { layout: existing.layout } : {}),
       blocks,
       annotations: existing?.annotations ?? [],
+      pendingEdits: existing?.pendingEdits ?? [],
       revision,
       updatedAt: now,
       lastAgentReadRevision: revision,
@@ -159,6 +162,34 @@ export class ScratchpadStore {
     });
   }
 
+  private pushEdit(
+    existing: ScratchpadDocument,
+    edit: Omit<ScratchpadPendingEdit, "id" | "createdAt">,
+    coalesceTarget?: string,
+  ): ScratchpadPendingEdit[] {
+    const entry: ScratchpadPendingEdit = {
+      id: `edit_${randomUUID().slice(0, 8)}`,
+      target: edit.target,
+      summary: edit.summary,
+      ...(edit.before !== undefined ? { before: edit.before.slice(0, 2000) } : {}),
+      ...(edit.after !== undefined ? { after: edit.after.slice(0, 2000) } : {}),
+      createdAt: new Date().toISOString(),
+    };
+    const list = [...(existing.pendingEdits ?? [])];
+    if (coalesceTarget) {
+      const idx = list.findIndex((e) => e.target === coalesceTarget);
+      if (idx >= 0) {
+        list[idx] = {
+          ...entry,
+          ...(list[idx].before !== undefined ? { before: list[idx].before } : {}),
+        };
+        return list;
+      }
+    }
+    list.push(entry);
+    return list.slice(-200);
+  }
+
   toggleChecklistItem(
     threadId: string,
     blockId: string,
@@ -168,6 +199,8 @@ export class ScratchpadStore {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
 
+    let foundTitle = "";
+    let prevStatus: ChecklistStatus = "todo";
     let found = false;
     const blocks = existing.blocks.map((block) => {
       if (block.id !== blockId || block.type !== "checklist") return block;
@@ -176,6 +209,8 @@ export class ScratchpadStore {
         items: block.items.map((item) => {
           if (item.id !== itemId) return item;
           found = true;
+          foundTitle = item.title;
+          prevStatus = item.status;
           return { ...item, status };
         }),
       };
@@ -185,12 +220,230 @@ export class ScratchpadStore {
       throw new Error(`Checklist item "${itemId}" not found in block "${blockId}"`);
     }
 
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `checklist (${blockId})`,
+        summary: `Changed "${foundTitle}" status: ${prevStatus} → ${status}`,
+      },
+      `checklist (${blockId})::${itemId}`,
+    );
+
     return this.save({
       ...existing,
       blocks,
+      pendingEdits,
       revision: existing.revision + 1,
       updatedAt: new Date().toISOString(),
       userMutatedSinceAgentRead: true,
+    });
+  }
+
+  editChecklist(
+    threadId: string,
+    blockId: string,
+    action:
+      | { kind: "add"; title: string; detail?: string }
+      | { kind: "edit"; itemId: string; title: string; detail?: string }
+      | { kind: "remove"; itemId: string },
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let summary = "";
+    let before: string | undefined;
+    let after: string | undefined;
+    let found = false;
+
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "checklist") return block;
+      found = true;
+      if (action.kind === "add") {
+        const newId = `item_${randomUUID().slice(0, 6)}`;
+        summary = `Added checklist item: "${action.title.trim()}"`;
+        after = action.title.trim();
+        return {
+          ...block,
+          items: [
+            ...block.items,
+            {
+              id: newId,
+              title: action.title.trim(),
+              ...(action.detail?.trim() ? { detail: action.detail.trim() } : {}),
+              status: "todo" as const,
+            },
+          ],
+        };
+      }
+      if (action.kind === "remove") {
+        const removed = block.items.find((i) => i.id === action.itemId);
+        summary = `Removed checklist item: "${removed?.title ?? action.itemId}"`;
+        before = removed?.title;
+        return {
+          ...block,
+          items: block.items.filter((i) => i.id !== action.itemId),
+        };
+      }
+      const prev = block.items.find((i) => i.id === action.itemId);
+      before = prev?.title;
+      after = action.title.trim();
+      summary = `Edited checklist item (${action.itemId})`;
+      return {
+        ...block,
+        items: block.items.map((item) => {
+          if (item.id !== action.itemId) return item;
+          const next = { ...item, title: action.title.trim() };
+          if (action.detail !== undefined) {
+            const trimmedDetail = action.detail.trim();
+            if (trimmedDetail) next.detail = trimmedDetail;
+            else delete next.detail;
+          }
+          return next;
+        }),
+      };
+    });
+
+    if (!found) {
+      throw new Error(`Checklist block "${blockId}" not found`);
+    }
+
+    const pendingEdits = this.pushEdit(existing, {
+      target: `checklist (${blockId})`,
+      summary,
+      before,
+      after,
+    });
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  updateMarkdownBlock(
+    threadId: string,
+    blockId: string,
+    content: string,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let prevContent = "";
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "markdown") return block;
+      found = true;
+      prevContent = block.content;
+      return { ...block, content };
+    });
+
+    if (!found) {
+      throw new Error(`Markdown block "${blockId}" not found`);
+    }
+
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `markdown (${blockId})`,
+        summary: "Edited markdown content",
+        before: prevContent,
+        after: content,
+      },
+      `markdown (${blockId})`,
+    );
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  updateTableCell(
+    threadId: string,
+    blockId: string,
+    rowIndex: number,
+    colKey: string,
+    value: string | number | boolean | null,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let prevVal: unknown;
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "table") return block;
+      if (rowIndex < 0 || rowIndex >= block.rows.length) return block;
+      found = true;
+      prevVal = block.rows[rowIndex][colKey];
+      const rows = block.rows.map((r, i) =>
+        i === rowIndex ? { ...r, [colKey]: value } : r,
+      );
+      return { ...block, rows };
+    });
+
+    if (!found) {
+      throw new Error(`Table cell (${rowIndex}, ${colKey}) not found in "${blockId}"`);
+    }
+
+    const pendingEdits = this.pushEdit(existing, {
+      target: `table (${blockId})`,
+      summary: `Edited row ${rowIndex + 1} · ${colKey}`,
+      before: prevVal === null || prevVal === undefined ? "" : String(prevVal),
+      after: value === null ? "" : String(value),
+    });
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  updateLayout(
+    threadId: string,
+    layout: string,
+    meta?: { summary?: string; before?: string; after?: string },
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const pendingEdits = this.pushEdit(existing, {
+      target: "Canvas layout",
+      summary: meta?.summary ?? "Edited canvas HTML/prose",
+      before: meta?.before,
+      after: meta?.after,
+    });
+
+    return this.save({
+      ...existing,
+      layout,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  clearPendingEdits(threadId: string): ScratchpadDocument | null {
+    const existing = this.get(threadId);
+    if (!existing) return null;
+    if ((existing.pendingEdits ?? []).length === 0) return existing;
+    return this.save({
+      ...existing,
+      pendingEdits: [],
+      userMutatedSinceAgentRead: false,
+      lastAgentReadRevision: existing.revision,
     });
   }
 
@@ -349,12 +602,14 @@ export class ScratchpadStore {
     if (!existing) return null;
     if (
       existing.lastAgentReadRevision === existing.revision &&
-      !existing.userMutatedSinceAgentRead
+      !existing.userMutatedSinceAgentRead &&
+      (existing.pendingEdits ?? []).length === 0
     ) {
       return existing;
     }
     return this.save({
       ...existing,
+      pendingEdits: [],
       lastAgentReadRevision: existing.revision,
       userMutatedSinceAgentRead: false,
     });
@@ -366,17 +621,22 @@ export class ScratchpadStore {
     const unresolvedUser = doc.annotations.filter(
       (a) => !a.resolved && a.author === "user",
     ).length;
-    const hasUserEdits = doc.userMutatedSinceAgentRead;
+    const pendingEditCount = (doc.pendingEdits ?? []).length;
+    const hasUserEdits = doc.userMutatedSinceAgentRead || pendingEditCount > 0;
     if (unresolvedUser === 0 && !hasUserEdits) return null;
 
     const parts: string[] = [];
+    if (pendingEditCount > 0) {
+      parts.push(
+        `${pendingEditCount} manual user edit${pendingEditCount === 1 ? "" : "s"}`,
+      );
+    } else if (doc.userMutatedSinceAgentRead) {
+      parts.push("user edits since your last read");
+    }
     if (unresolvedUser > 0) {
       parts.push(
         `${unresolvedUser} unresolved user annotation${unresolvedUser === 1 ? "" : "s"}`,
       );
-    }
-    if (hasUserEdits) {
-      parts.push("user edits since your last read");
     }
     return `Scratchpad ${JSON.stringify(doc.title)} has ${parts.join(" and ")}. Call scratchpad_read to inspect them.`;
   }

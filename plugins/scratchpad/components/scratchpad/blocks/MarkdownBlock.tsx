@@ -16,13 +16,63 @@ const TONE_CLASSES: Record<NonNullable<MarkdownBlockData["tone"]>, string> = {
 
 interface MarkdownBlockProps {
   block: MarkdownBlockData;
+  editMode?: boolean;
+  onSaveContent?: (content: string) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }
 
-export function MarkdownBlock({ block, onAnnotate }: MarkdownBlockProps) {
+export function MarkdownBlock({
+  block,
+  editMode = false,
+  onSaveContent,
+  onAnnotate,
+}: MarkdownBlockProps) {
   const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
   const [selectedQuote, setSelectedQuote] = useState<string | null>(null);
+  const [draft, setDraft] = useState(block.content);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  if (editMode && onSaveContent) {
+    return (
+      <div className="space-y-1.5">
+        <textarea
+          rows={Math.max(3, Math.min(12, draft.split("\n").length + 1))}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              if (draft !== block.content) onSaveContent(draft);
+            }
+          }}
+          className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        />
+        <div className="flex justify-end gap-1.5">
+          {draft !== block.content && (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => setDraft(block.content)}
+              >
+                Reset
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-6 px-2.5 text-xs"
+                onClick={() => onSaveContent(draft)}
+              >
+                Save markdown
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   function captureSelection() {
     const sel = window.getSelection();

@@ -64,7 +64,7 @@ describe("ScratchpadStore", () => {
     // Ambient hint should report both the annotation and user edits
     const hint = store.getAmbientHint("thr_1");
     assert.ok(hint?.includes("1 unresolved user annotation"));
-    assert.ok(hint?.includes("user edits since your last read"));
+    assert.ok(hint?.includes("1 manual user edit"));
 
     // Agent upserts a new block — existing annotation is preserved
     const doc4 = store.upsertBlock("thr_1", {
@@ -89,7 +89,8 @@ describe("ScratchpadStore", () => {
     const chatText = formatAnnotationsForChat(doc4, true);
     assert.ok(chatText.includes("Use short-lived tokens + refresh rotation."));
 
-    // Resolve annotation clears ambient hint
+    // Agent reads (clears pending edits) and resolves annotation -> clears ambient hint
+    store.markAgentRead("thr_1");
     const noteId = doc4.annotations[0].id;
     store.resolveAnnotation("thr_1", noteId, true, true);
     assert.equal(store.getAmbientHint("thr_1"), null);
@@ -139,6 +140,46 @@ describe("ScratchpadStore", () => {
 
     const chatText = formatAnnotationsForChat(updated, true);
     assert.ok(chatText.includes("Selected option: SQLite"));
+  });
+
+  it("tracks pending manual edits and clears them after send or agent read", () => {
+    const store = createStore();
+    store.setDoc("thr_4", {
+      title: "Co-edit test",
+      layout: "<p>Hello world</p>",
+      blocks: [
+        {
+          id: "tasks",
+          type: "checklist",
+          items: [{ id: "i1", title: "Draft spec", status: "todo" }],
+        },
+        {
+          id: "tbl",
+          type: "table",
+          columns: [{ key: "name", label: "Name" }],
+          rows: [{ name: "Alpha" }],
+        },
+      ],
+    });
+
+    store.updateLayout("thr_4", "<p>Hello team</p>", {
+      summary: "Edited <p> text",
+      before: "Hello world",
+      after: "Hello team",
+    });
+    store.editChecklist("thr_4", "tasks", { kind: "add", title: "Ship v1" });
+    const afterTable = store.updateTableCell("thr_4", "tbl", 0, "name", "Beta");
+
+    assert.equal(afterTable.pendingEdits.length, 3);
+    const chat = formatAnnotationsForChat(afterTable, true);
+    assert.ok(chat.includes("### Manual edits (3)"));
+    assert.ok(chat.includes("Hello world"));
+    assert.ok(chat.includes("Hello team"));
+    assert.ok(chat.includes("Ship v1"));
+    assert.ok(chat.includes("Beta"));
+
+    const cleared = store.clearPendingEdits("thr_4");
+    assert.equal(cleared?.pendingEdits.length, 0);
   });
 
   it("deletes scratchpad on clear", () => {

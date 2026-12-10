@@ -237,6 +237,16 @@ export const ScratchpadAnnotationSchema = z.object({
 });
 export type ScratchpadAnnotation = z.infer<typeof ScratchpadAnnotationSchema>;
 
+export const ScratchpadPendingEditSchema = z.object({
+  id: z.string().min(1).max(120),
+  target: z.string().min(1).max(200),
+  summary: z.string().min(1).max(500),
+  before: z.string().max(2000).optional(),
+  after: z.string().max(2000).optional(),
+  createdAt: z.string(),
+});
+export type ScratchpadPendingEdit = z.infer<typeof ScratchpadPendingEditSchema>;
+
 export const ScratchpadDocumentSchema = z.object({
   threadId: z.string().min(1),
   title: z.string().min(1).max(200),
@@ -244,6 +254,7 @@ export const ScratchpadDocumentSchema = z.object({
   layout: z.string().max(200_000).optional(),
   blocks: z.array(ScratchpadBlockSchema).max(100),
   annotations: z.array(ScratchpadAnnotationSchema).max(500),
+  pendingEdits: z.array(ScratchpadPendingEditSchema).max(200).default([]),
   revision: z.number().int().min(1),
   updatedAt: z.string(),
   lastAgentReadRevision: z.number().int().min(0).default(0),

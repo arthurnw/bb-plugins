@@ -17,6 +17,7 @@ import {
   SCRATCHPAD_CHANNEL,
   ScratchpadBlockSchema,
   ScratchpadDocumentSchema,
+  TableCellSchema,
   type ScratchpadDocument,
   type ScratchpadUpdateSignal,
 } from "./lib/schema.ts";
@@ -88,6 +89,62 @@ export const rpcContract = defineRpcContract({
   clear: {
     input: z.object({ threadId: z.string().min(1) }),
     output: z.object({ ok: z.literal(true) }),
+  },
+  updateLayout: {
+    input: z.object({
+      threadId: z.string().min(1),
+      layout: z.string().max(200_000),
+      summary: z.string().max(400).optional(),
+      before: z.string().max(2000).optional(),
+      after: z.string().max(2000).optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  updateMarkdown: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      content: z.string(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  editChecklist: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      action: z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("add"),
+          title: z.string().min(1).max(400),
+          detail: z.string().max(2000).optional(),
+        }),
+        z.object({
+          kind: z.literal("edit"),
+          itemId: z.string().min(1),
+          title: z.string().min(1).max(400),
+          detail: z.string().max(2000).optional(),
+        }),
+        z.object({
+          kind: z.literal("remove"),
+          itemId: z.string().min(1),
+        }),
+      ]),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  updateTableCell: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      rowIndex: z.number().int().min(0),
+      colKey: z.string().min(1),
+      value: TableCellSchema,
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  clearPendingEdits: {
+    input: z.object({ threadId: z.string().min(1) }),
+    output: ScratchpadDocumentSchema.nullable(),
   },
   loadSnippet: {
     input: z.object({
@@ -272,6 +329,41 @@ export default function plugin(bb: BbPluginApi) {
       store.delete(threadId);
       publishUpdate(threadId, 0, "user");
       return { ok: true as const };
+    },
+    updateLayout: ({ threadId, layout, summary, before, after }) => {
+      const doc = store.updateLayout(threadId, layout, {
+        summary,
+        before,
+        after,
+      });
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateMarkdown: ({ threadId, blockId, content }) => {
+      const doc = store.updateMarkdownBlock(threadId, blockId, content);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    editChecklist: ({ threadId, blockId, action }) => {
+      const doc = store.editChecklist(threadId, blockId, action);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateTableCell: ({ threadId, blockId, rowIndex, colKey, value }) => {
+      const doc = store.updateTableCell(
+        threadId,
+        blockId,
+        rowIndex,
+        colKey,
+        value,
+      );
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    clearPendingEdits: ({ threadId }) => {
+      const doc = store.clearPendingEdits(threadId);
+      if (doc) publishUpdate(threadId, doc.revision, "user");
+      return doc;
     },
     loadSnippet: ({ threadId, path, from, to }) =>
       readThreadTextSnippet(bb, threadId, path, from, to),
