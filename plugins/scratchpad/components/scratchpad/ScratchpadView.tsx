@@ -87,6 +87,24 @@ function readPref<T extends string>(
   return fallback;
 }
 
+function PencilSvg({ className = "size-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+      <path d="m15 5 4 4" />
+    </svg>
+  );
+}
+
 interface ScratchpadViewProps {
   threadId: string;
 }
@@ -632,7 +650,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
             </h2>
             {pendingEditCount > 0 && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                <Icon name="Pencil" className="size-2.5" />
+                <PencilSvg className="size-2.5" />
                 {pendingEditCount} {pendingEditCount === 1 ? "edit" : "edits"}
               </span>
             )}
@@ -684,7 +702,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               aria-label={editMode ? "Exit edit mode" : "Edit in place"}
               onClick={() => setEditMode((v) => !v)}
             >
-              <Icon name="Pencil" className="size-3.5" />
+              <PencilSvg className="size-3.5" />
             </Button>
           )}
 
