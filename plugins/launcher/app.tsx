@@ -98,7 +98,10 @@ export default definePluginApp((app) => {
       } else if (providerId === EXISTING_PROVIDER_ID) {
         // bb ignores a host environment without a hostId, and an Existing branch selection may carry no machine.
         const target = hostId ?? await defaultHostId(sdkRef, currentProjectId(composer));
-        if (target) await composer.setSelection({ environment: { type: "host", workspace: { type: "unmanaged", path: null }, hostId: target } });
+        if (target) {
+          await composer.setSelection({ environment: { type: "host", workspace: { type: "unmanaged", path: null }, hostId: target } });
+          composer.focus();
+        }
       } else {
         await composer.setSelection({ environment: { type: "provider", environmentProviderId: PROVIDER_ID, inputs: null, ...machine } });
         focusBranchName(within, 2000);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent as
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { experimental_NewThreadComposer as NewThreadComposer, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import { isBackgroundSubmit } from "./keys.ts";
+import { isBackgroundSubmit, isFocusComposer } from "./keys.ts";
 import { HOST_MODEL_PICKER, useFooterSlot, useModelSlot } from "./model-slot.ts";
 
 type ComposerProps = ComponentProps<typeof NewThreadComposer>;
@@ -35,6 +35,8 @@ export interface ComposerDialogProps {
   /** The dialog element, for the caller's own key handling and draft checks. */
   sectionRef: RefObject<HTMLElement | null>;
   onClose: () => void;
+  /** Called when Mod+Shift+C returns focus to the composer (e.g. to close an open popup). */
+  onFocusComposer?: () => void;
   /** While a popup is open, Escape belongs to it. */
   popupOpen?: boolean;
   /** False while the caller loads what the composer needs to seed. */
@@ -67,17 +69,20 @@ export interface ComposerDialogProps {
  * Cmd/Ctrl+Enter to start it in the background.
  */
 export function ComposerDialog({
-  visible, label, placeholder, hint = true, draftKey, focusRequest, sectionRef, onClose, popupOpen = false, ready,
+  visible, label, placeholder, hint = true, draftKey, focusRequest, sectionRef, onClose, onFocusComposer, popupOpen = false, ready,
   composerProps, modelTrigger, hideEnvironment = false, footer, chip, submit, onStarted, startedMessage = "Thread started", children,
 }: ComposerDialogProps) {
   const navigate = useBbNavigate();
   const [composerRoot, setComposerRoot] = useState<HTMLDivElement | null>(null);
+  const [localFocus, setLocalFocus] = useState(0);
   const modelSlot = useModelSlot(composerRoot, (modelTrigger ?? chip ?? null) !== null);
   const footerSlot = useFooterSlot(composerRoot, footer != null);
   // Enter opens the new thread; Cmd+Enter (Ctrl+Enter elsewhere) leaves it in the background.
   const backgroundRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onFocusComposerRef = useRef(onFocusComposer);
+  onFocusComposerRef.current = onFocusComposer;
 
   // bb's editor calls preventDefault on every Escape, so this listens in the
   // capture phase. It is added after composer-vim's capture listener, so an
@@ -99,6 +104,22 @@ export function ComposerDialog({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [visible, popupOpen, sectionRef]);
 
+  // Mod+Shift+C (bb's composer.focus) targets the page behind the overlay, not
+  // the embedded composer. Claim it while visible so it returns focus here from
+  // environment inputs or after a field unmounts.
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!isFocusComposer(event, MAC)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      onFocusComposerRef.current?.();
+      setLocalFocus((n) => n + 1);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [visible]);
+
   const close = (e: { target: EventTarget; currentTarget: EventTarget }) => { if (e.target === e.currentTarget) onClose(); };
   return <div style={{ display: visible ? "block" : "none", position: "fixed", inset: 0, zIndex: 50, background: "rgb(0 0 0 / .3)" }} onPointerDown={close}>
     <div style={{ position: "absolute", inset: 0, display: "flex", justifyContent: "center", alignItems: "flex-start", padding: "15vh 16px 16px", overflowY: "auto", boxSizing: "border-box" }} onPointerDown={close}>
@@ -118,7 +139,7 @@ export function ComposerDialog({
         {...composerProps}
         draftKey={draftKey}
         layout="document"
-        focusRequest={focusRequest}
+        focusRequest={focusRequest !== undefined ? focusRequest + localFocus : (visible && localFocus > 0 ? localFocus : undefined)}
         placeholder={hint ? `${placeholder}  ·  ↵ open  ·  ${MAC ? "⌘↵" : "Ctrl+↵"} background` : placeholder}
         onSubmit={async request => {
           const background = backgroundRef.current;

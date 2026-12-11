@@ -125,10 +125,14 @@ function Inputs({ projectId, target, value, onChange }: PluginEnvironmentProvide
 
   useEffect(() => {
     if (!open) return;
-    const onOutside = (event: PointerEvent) => { const target = event.target as Node;
+    const onOutside = (event: Event) => { const target = event.target as Node;
       if (!box.current?.contains(target) && !sheet.current?.contains(target)) close(); };
     document.addEventListener("pointerdown", onOutside);
-    return () => document.removeEventListener("pointerdown", onOutside);
+    document.addEventListener("focusin", onOutside);
+    return () => {
+      document.removeEventListener("pointerdown", onOutside);
+      document.removeEventListener("focusin", onOutside);
+    };
   }, [open]);
 
   const query = filter.trim().toLowerCase();

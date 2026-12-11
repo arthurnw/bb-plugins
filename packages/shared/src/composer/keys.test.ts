@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isBackgroundSubmit, projectShortcut } from "./keys.ts";
+import { isBackgroundSubmit, isFocusComposer, projectShortcut } from "./keys.ts";
 
 test("Cmd+Enter starts a thread in the background; plain and Shift+Enter do not", () => {
   const enter = { key: "Enter", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false };
@@ -40,5 +40,16 @@ test("model picker shortcut matches Mod+Shift+M only", () => {
   assert.equal(projectShortcut({ ...m, ctrlKey: true }, true), null);
   assert.equal(projectShortcut({ ...m, metaKey: true, shiftKey: false }, true), null);
   assert.equal(projectShortcut({ ...m, metaKey: true, altKey: true }, true), null);
+});
+
+test("focus composer shortcut matches Mod+Shift+C only", () => {
+  const c = { key: "c", code: "KeyC", ctrlKey: false, metaKey: false, altKey: false, shiftKey: true, isComposing: false };
+  assert.equal(isFocusComposer({ ...c, metaKey: true }, true), true);
+  assert.equal(isFocusComposer({ ...c, key: "C", metaKey: true }, true), true);
+  assert.equal(isFocusComposer({ ...c, ctrlKey: true }, false), true);
+  assert.equal(isFocusComposer({ ...c, ctrlKey: true }, true), false);
+  assert.equal(isFocusComposer({ ...c, metaKey: true, shiftKey: false }, true), false);
+  assert.equal(isFocusComposer({ ...c, metaKey: true, altKey: true }, true), false);
+  assert.equal(isFocusComposer({ ...c, metaKey: true, isComposing: true }, true), false);
 });
 

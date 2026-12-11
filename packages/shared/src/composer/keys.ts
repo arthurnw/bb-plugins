@@ -16,3 +16,10 @@ export function isBackgroundSubmit(event: { key: string; ctrlKey: boolean; metaK
   return event.key === "Enter" && !event.isComposing && !event.altKey && !event.shiftKey
     && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
 }
+
+/** Mod+Shift+C returns focus to the dialog's composer, matching bb's composer.focus shortcut. */
+export function isFocusComposer(event: { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; isComposing: boolean }, mac: boolean): boolean {
+  if (event.isComposing || !event.shiftKey || event.altKey) return false;
+  if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return false;
+  return event.code === "KeyC" || event.key.toLowerCase() === "c";
+}

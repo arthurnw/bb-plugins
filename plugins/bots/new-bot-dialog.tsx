@@ -92,7 +92,7 @@ function NewBot({ session, visible, focusRequest }: { session: Session; visible:
   const face = avatar ? { avatar: galleryAvatar(avatar), name: "", emoji: "" } : null;
 
   return <ComposerDialog
-    visible={visible} label="New bot" sectionRef={sectionRef} onClose={() => update({ visible: false })} popupOpen={popup !== null}
+    visible={visible} label="New bot" sectionRef={sectionRef} onClose={() => update({ visible: false })} onFocusComposer={() => setPopup(null)} popupOpen={popup !== null}
     draftKey={session.promoteThreadId ? `bots-new-bot:${session.promoteThreadId}` : "bots-new-bot"}
     focusRequest={visible ? focusRequest + focus : undefined}
     placeholder="Brief for the new bot: the goal, what done looks like, and any rules"

@@ -145,7 +145,7 @@ function Session({ session, kind, visible, focusRequest }: {
         // Cycles Named worktree (branch name field) -> Existing branch / PR -> Project checkout.
         // Re-seeding the environment resets the other selections, so only do it when the target is not already shown.
         if (kind !== "fork" && branchNameFocused(within)) { setSeeded("existing"); focusExistingRef(within, 2000); }
-        else if (kind !== "fork" && existingRefShown(within)) setSeeded("checkout");
+        else if (kind !== "fork" && existingRefShown(within)) { setSeeded("checkout"); setFocus(n => n + 1); }
         else if (!focusBranchName(within)) { setSeeded("named"); focusBranchName(within, 2000); }
         return;
       }
@@ -159,7 +159,7 @@ function Session({ session, kind, visible, focusRequest }: {
   // Only a new-thread session carries a machine; the others take theirs from the source thread.
   const machine = session.hostId ? { machine: { type: "existing" as const, hostId: session.hostId } } : {};
   return <ComposerDialog
-    visible={visible} label={LABELS[kind].dialog} sectionRef={sectionRef} onClose={() => quickCompose.close()} popupOpen={popup !== null}
+    visible={visible} label={LABELS[kind].dialog} sectionRef={sectionRef} onClose={() => quickCompose.close()} onFocusComposer={() => setPopup(null)} popupOpen={popup !== null}
     draftKey={draftKey} focusRequest={visible ? focusRequest + focus : undefined}
     placeholder={kind === "fork" && session.sourceSeqEnd !== null ? "Fork from this message into a new worktree" : LABELS[kind].placeholder}
     hint={!(kind === "fork" && session.sourceSeqEnd !== null)}
