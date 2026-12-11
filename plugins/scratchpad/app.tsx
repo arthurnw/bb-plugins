@@ -1,6 +1,212 @@
-import { definePluginApp } from "@get-bb/plugin-sdk/app";
-import { ScratchpadView } from "@/components/scratchpad/ScratchpadView";
+import {
+  Markdown,
+  definePluginApp,
+  experimental_Diff as HostDiff,
+  experimental_copyToClipboard as copyToClipboard,
+  experimental_showErrorToast as showErrorToast,
+  experimental_useAppPanel as useAppPanel,
+  experimental_useCodeTheme as useCodeTheme,
+  experimental_usePluginId,
+  useComposer,
+  useRealtime,
+  useRealtimeConnectionState,
+  useRpc,
+  useSdk,
+} from "@get-bb/plugin-sdk/app";
+import {
+  SCRATCHPAD_CHANNEL,
+  type ScratchpadUpdateSignal,
+} from "@arthurnw/scratchpad-core/schema";
+import {
+  ScratchpadAdapterProvider,
+  ScratchpadView,
+  type ScratchpadAdapter,
+} from "@arthurnw/scratchpad-ui";
+import { useEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
+import { Icon } from "@/components/ui/icon";
+import type { rpcContract } from "@/server";
 import "./app.css";
+
+const SCRATCHPAD_TAB = {
+  id: "scratchpad",
+  context: { kind: "thread" as const },
+  availability: "fixed" as const,
+};
+
+function BbScratchpadHost({ threadId }: { threadId: string }) {
+  const pluginId = experimental_usePluginId();
+  const rpc = useRpc<typeof rpcContract>();
+  const sdk = useSdk();
+  const composer = useComposer();
+  const panel = useAppPanel();
+  const codeTheme = useCodeTheme();
+  const connectionState = useRealtimeConnectionState();
+
+  const listenersRef = useRef<Set<(signal: ScratchpadUpdateSignal) => void>>(
+    new Set(),
+  );
+  const prevConnRef = useRef(connectionState);
+
+  useRealtime(SCRATCHPAD_CHANNEL, (raw) => {
+    const signal = raw as ScratchpadUpdateSignal | null;
+    if (!signal) return;
+    for (const fn of listenersRef.current) fn(signal);
+  });
+
+  useEffect(() => {
+    const prev = prevConnRef.current;
+    prevConnRef.current = connectionState;
+    if (prev !== "connected" && connectionState === "connected") {
+      for (const fn of listenersRef.current) {
+        fn({ threadId, revision: -1, source: "user" });
+      }
+    }
+  }, [connectionState, threadId]);
+
+  const adapter = useMemo<ScratchpadAdapter>(() => {
+    return {
+      transport: {
+        get: (id) => rpc.call("get", { threadId: id }),
+        toggleChecklistItem: (id, blockId, itemId, status) =>
+          rpc.call("toggleChecklistItem", { threadId: id, blockId, itemId, status }),
+        editChecklist: (id, blockId, action) =>
+          rpc.call("editChecklist", { threadId: id, blockId, action }),
+        updateMarkdown: (id, blockId, content) =>
+          rpc.call("updateMarkdown", { threadId: id, blockId, content }),
+        updateTableCell: (id, blockId, rowIndex, colKey, value) =>
+          rpc.call("updateTableCell", { threadId: id, blockId, rowIndex, colKey, value }),
+        editTableRows: (id, blockId, action) =>
+          rpc.call("editTableRows", { threadId: id, blockId, action }),
+        updateDecision: (id, blockId, patch) =>
+          rpc.call("updateDecision", {
+            threadId: id,
+            blockId,
+            ...(patch.weights !== undefined ? { weights: patch.weights } : {}),
+            ...(patch.selectedOptionId !== undefined
+              ? { selectedOptionId: patch.selectedOptionId }
+              : {}),
+          }),
+        updateInputs: (id, blockId, values) =>
+          rpc.call("updateInputs", { threadId: id, blockId, values }),
+        moveBoardCard: (id, blockId, cardId, targetColumnId, targetIndex) =>
+          rpc.call("moveBoardCard", {
+            threadId: id,
+            blockId,
+            cardId,
+            targetColumnId,
+            ...(targetIndex !== undefined ? { targetIndex } : {}),
+          }),
+        updateAcceptanceStatus: (id, blockId, itemId, status) =>
+          rpc.call("updateAcceptanceStatus", {
+            threadId: id,
+            blockId,
+            itemId,
+            status,
+          }),
+        selectVariant: (id, blockId, selectedId) =>
+          rpc.call("selectVariant", { threadId: id, blockId, selectedId }),
+        updateHtmlState: (id, blockId, state) =>
+          rpc.call("updateHtmlState", { threadId: id, blockId, state }),
+        updateLayout: (id, layout, meta) =>
+          rpc.call("updateLayout", {
+            threadId: id,
+            layout,
+            ...(meta?.summary !== undefined ? { summary: meta.summary } : {}),
+            ...(meta?.before !== undefined ? { before: meta.before } : {}),
+            ...(meta?.after !== undefined ? { after: meta.after } : {}),
+          }),
+        addAnnotation: (id, blockId, body, anchor, images) =>
+          rpc.call("addAnnotation", {
+            threadId: id,
+            blockId,
+            body,
+            ...(anchor !== undefined ? { anchor } : {}),
+            ...(images && images.length > 0 ? { images } : {}),
+          }),
+        resolveAnnotation: (id, annotationId, resolved) =>
+          rpc.call("resolveAnnotation", { threadId: id, annotationId, resolved }),
+        deleteAnnotation: (id, annotationId) =>
+          rpc.call("deleteAnnotation", { threadId: id, annotationId }),
+        replyAnnotation: (id, annotationId, body, images) =>
+          rpc.call("replyAnnotation", {
+            threadId: id,
+            annotationId,
+            body,
+            ...(images && images.length > 0 ? { images } : {}),
+          }),
+        uploadNoteImage: (id, dataUrl) =>
+          rpc.call("uploadNoteImage", { threadId: id, dataUrl }),
+        clearPendingEdits: (id) =>
+          rpc.call("clearPendingEdits", { threadId: id }),
+        clear: (id) => rpc.call("clear", { threadId: id }),
+        loadSnippet: (id, path, from, to) =>
+          rpc.call("loadSnippet", {
+            threadId: id,
+            path,
+            ...(from !== undefined ? { from } : {}),
+            ...(to !== undefined ? { to } : {}),
+          }),
+        listRevisions: (id) => rpc.call("listRevisions", { threadId: id }),
+        restoreRevision: (id, revision) =>
+          rpc.call("restoreRevision", { threadId: id, revision }),
+        getPrefs: () => rpc.call("getPrefs", null),
+        updatePrefs: (patch) => rpc.call("updatePrefs", patch),
+        subscribe: (_id, onSignal) => {
+          listenersRef.current.add(onSignal);
+          return () => {
+            listenersRef.current.delete(onSignal);
+          };
+        },
+        resolveImageUrl: (id, src) => {
+          if (
+            src.startsWith("https://") ||
+            src.startsWith("http://") ||
+            src.startsWith("data:image/")
+          ) {
+            return src;
+          }
+          const params = new URLSearchParams({ threadId: id, path: src });
+          return `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/image?${params.toString()}`;
+        },
+        resolveNoteImageUrl: (relPath) => {
+          const params = new URLSearchParams({ path: relPath });
+          return `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/note-image?${params.toString()}`;
+        },
+      },
+      renderers: {
+        Markdown,
+        Diff: HostDiff,
+        Icon,
+        codeTheme: { mode: codeTheme.mode, name: codeTheme.name },
+      },
+      onInsertToChat: (text) => {
+        composer.insert(text, { at: "end", block: true });
+        composer.focus();
+      },
+      onSendToAgent: async (text) => {
+        await sdk.threads.send({
+          threadId,
+          mode: "auto",
+          input: [{ type: "text", text, mentions: [] }],
+        });
+      },
+      onCopyText: (text) => copyToClipboard({ text }),
+      onToastSuccess: (msg) => toast.success(msg),
+      onToastError: (fallbackMessage, error) =>
+        showErrorToast({ error, fallbackMessage }),
+      onAgentAutoOpen: () => {
+        panel.openTab({ tab: SCRATCHPAD_TAB });
+      },
+    };
+  }, [pluginId, rpc, sdk, composer, panel, codeTheme.mode, codeTheme.name, threadId]);
+
+  return (
+    <ScratchpadAdapterProvider adapter={adapter}>
+      <ScratchpadView threadId={threadId} />
+    </ScratchpadAdapterProvider>
+  );
+}
 
 export default definePluginApp((app) => {
   app.slots.experimental_tab({
@@ -11,6 +217,6 @@ export default definePluginApp((app) => {
     icon: "NotebookPen",
     tooltip: "Thread scratchpad",
     layout: "flush",
-    component: ({ threadId }) => <ScratchpadView threadId={threadId} />,
+    component: ({ threadId }) => <BbScratchpadHost threadId={threadId} />,
   });
 });

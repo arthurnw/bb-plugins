@@ -10,20 +10,24 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { readThreadImage, readThreadTextSnippet } from "./lib/files.ts";
-import { summarizeDocumentForAgent } from "./lib/format.ts";
 import {
   AcceptanceStatusSchema,
   AnnotationAnchorSchema,
   ChecklistStatusSchema,
   InputValueSchema,
+  MIGRATIONS,
   SCRATCHPAD_CHANNEL,
   ScratchpadBlockSchema,
   ScratchpadDocumentSchema,
+  ScratchpadPrefsPatchSchema,
+  ScratchpadPrefsSchema,
+  ScratchpadPrefsStore,
+  ScratchpadStore,
   TableCellSchema,
+  summarizeDocumentForAgent,
   type ScratchpadDocument,
   type ScratchpadUpdateSignal,
-} from "./lib/schema.ts";
-import { MIGRATIONS, ScratchpadStore } from "./lib/store.ts";
+} from "@arthurnw/scratchpad-core";
 
 export const rpcContract = defineRpcContract({
   get: {
@@ -223,6 +227,14 @@ export const rpcContract = defineRpcContract({
     }),
     output: ScratchpadDocumentSchema,
   },
+  getPrefs: {
+    input: z.null(),
+    output: ScratchpadPrefsSchema,
+  },
+  updatePrefs: {
+    input: ScratchpadPrefsPatchSchema,
+    output: ScratchpadPrefsSchema,
+  },
   clearPendingEdits: {
     input: z.object({ threadId: z.string().min(1) }),
     output: ScratchpadDocumentSchema.nullable(),
@@ -246,6 +258,7 @@ export default function plugin(bb: BbPluginApi) {
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
   const store = new ScratchpadStore(db);
+  const prefsStore = new ScratchpadPrefsStore();
 
   function publishUpdate(
     threadId: string,
@@ -493,6 +506,8 @@ export default function plugin(bb: BbPluginApi) {
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },
+    getPrefs: () => prefsStore.get(),
+    updatePrefs: (patch) => prefsStore.update(patch),
     clearPendingEdits: ({ threadId }) => {
       const doc = store.clearPendingEdits(threadId);
       if (doc) publishUpdate(threadId, doc.revision, "user");

@@ -23,9 +23,10 @@
   },
   "bbMarketplace": {},
   "dependencies": {
+    "@arthurnw/scratchpad-core": "file:../../../scratchpad/packages/core",
+    "@arthurnw/scratchpad-ui": "file:../../../scratchpad/packages/ui",
     "@radix-ui/react-checkbox": "^1.4.1",
     "@radix-ui/react-slot": "^1.5.0",
-    "recharts": "^3.11.3",
     "zod": "^4.6.5"
   },
   "devDependencies": {
