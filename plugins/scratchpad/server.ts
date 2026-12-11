@@ -114,6 +114,25 @@ export const rpcContract = defineRpcContract({
     }),
     output: ScratchpadDocumentSchema,
   },
+  updateAnnotation: {
+    input: z.object({
+      threadId: z.string().min(1),
+      annotationId: z.string().min(1),
+      body: z.string().trim().min(1).max(4000).optional(),
+      images: z.array(z.string().max(300)).max(4).optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  updateAnnotationReply: {
+    input: z.object({
+      threadId: z.string().min(1),
+      annotationId: z.string().min(1),
+      replyId: z.string().min(1),
+      body: z.string().trim().min(1).max(4000).optional(),
+      images: z.array(z.string().max(300)).max(4).optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
   uploadNoteImage: {
     input: z.object({
       threadId: z.string().min(1),
@@ -559,6 +578,34 @@ export default function plugin(bb: BbPluginApi) {
         body,
         images,
         author: "user",
+      });
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateAnnotation: ({ threadId, annotationId, body, images }) => {
+      if (body === undefined && images === undefined) {
+        throw new Error("Provide body and/or images to update");
+      }
+      const doc = store.updateAnnotation(threadId, annotationId, {
+        ...(body !== undefined ? { body } : {}),
+        ...(images !== undefined ? { images } : {}),
+      });
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateAnnotationReply: ({
+      threadId,
+      annotationId,
+      replyId,
+      body,
+      images,
+    }) => {
+      if (body === undefined && images === undefined) {
+        throw new Error("Provide body and/or images to update");
+      }
+      const doc = store.updateAnnotationReply(threadId, annotationId, replyId, {
+        ...(body !== undefined ? { body } : {}),
+        ...(images !== undefined ? { images } : {}),
       });
       publishUpdate(threadId, doc.revision, "user");
       return doc;

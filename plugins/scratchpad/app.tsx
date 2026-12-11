@@ -171,6 +171,21 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
             ...(anchor !== undefined ? { anchor } : {}),
             ...(images && images.length > 0 ? { images } : {}),
           }),
+        updateAnnotation: (id, annotationId, patch) =>
+          rpc.call("updateAnnotation", {
+            threadId: id,
+            annotationId,
+            ...(patch.body !== undefined ? { body: patch.body } : {}),
+            ...(patch.images !== undefined ? { images: patch.images } : {}),
+          }),
+        updateAnnotationReply: (id, annotationId, replyId, patch) =>
+          rpc.call("updateAnnotationReply", {
+            threadId: id,
+            annotationId,
+            replyId,
+            ...(patch.body !== undefined ? { body: patch.body } : {}),
+            ...(patch.images !== undefined ? { images: patch.images } : {}),
+          }),
         resolveAnnotation: (id, annotationId, resolved) =>
           rpc.call("resolveAnnotation", { threadId: id, annotationId, resolved }),
         deleteAnnotation: (id, annotationId) =>
