@@ -28,8 +28,10 @@ Unlike chat messages, Scratchpad updates mutate in place without cluttering chat
 
 ## Rules
 
+- **Show, don't write walls of text**: fit the block to the data instead of dumping long `markdown` prose. KPIs → `metrics`, flows → `diagram`, tasks/plans → canonical `tasks[]` + `checklist`/`board`/`timeline`, tradeoffs → `decision`/`variants`, comparisons → `table`, trends → `chart`, verification → `acceptance`, multi-file walkthrough → `code_tour`, before/after visuals → `compare`, interactive UI mockups → `html` (`fullBleed: true` on its own sub-tab). Keep `markdown` blocks concise (1–4 lines or tight callouts); use a CSS grid in `layout` for compact density.
+- **Don't repeat the canvas in chat**: give a short verdict or highlight in chat and let Scratchpad carry the structured detail.
 - **Use stable `id`s** on blocks and checklist/decision items so updates preserve user annotations and toggles.
-- **Prefer typed blocks** over `html` whenever one fits. Reach for `html` only for bespoke interactive visuals or layouts the typed blocks cannot express.
+- **Prefer typed blocks** over `html` whenever one fits. Reach for `html` only for interactive UI mockups or bespoke visuals the typed blocks cannot express.
 - **When notified of unread annotations or user edits**, call `scratchpad_read` first, incorporate the feedback, and resolve addressed annotations with `scratchpad_resolve_annotation`.
 
 ## Block types
