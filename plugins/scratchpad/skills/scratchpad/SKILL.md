@@ -10,7 +10,7 @@ Each BB thread has a persistent **Scratchpad** tab in its side panel. Updates mu
 ## Rules
 
 - **Inline chat vs. Scratchpad**: prefer normal chat replies or inline UI cards for quick, point-in-time answers that fit comfortably in chat (test runs, build logs, single charts, quick one-off decisions). Use Scratchpad once an artifact outgrows a chat message, replaces a sidebar browser preview, or needs to stay visible and evolve across turns. Never duplicate the same artifact in both.
-- **Show, don't write walls of text**: fit the typed block to the data — KPIs → `metrics`, flows → `diagram`, tasks/plans → canonical `tasks[]` + `checklist`/`board`/`timeline`, tradeoffs → `decision`/`variants`, comparisons → `table`, trends → `chart`, verification → `acceptance`, multi-file review → `code_tour`, before/after visuals → `compare`, interactive mockups → `html` (`fullBleed: true` on its own sub-tab). Keep `markdown` blocks short (1–4 lines or tight callouts); use a CSS grid in `layout` for compact density.
+- **Show, don't write walls of text**: fit the typed block to the data — KPIs → `metrics`, flows → `diagram`, work items/plans → canonical `tasks[]` + `checklist`/`board`/`timeline`, open decisions or clear choices with options (yes/no, A/B/C, "Needs you" lists) → `choices` (**never** bury options in `checklist`, `markdown`, or `table`), weighted multi-criteria matrices → `decision`, visual/copy design options → `variants`, comparisons → `table`, trends → `chart`, verification → `acceptance`, multi-file review → `code_tour`, before/after visuals → `compare`, interactive mockups → `html` (`fullBleed: true` on its own sub-tab). Keep `markdown` blocks short (1–4 lines or tight callouts); use a CSS grid in `layout` for compact density.
 - **Don't repeat the canvas in chat**: give a 1–2 sentence verdict in chat and let Scratchpad carry the structured detail.
 - **Use stable `id`s** on blocks, tasks, and items so updates preserve user annotations and toggles.
 - **Prefer incremental updates**: use `scratchpad_upsert_block` (with optional `pageId`/`pageTitle`) and `scratchpad_task_{add,update,remove}` instead of rewriting the whole canvas.
@@ -23,6 +23,7 @@ Each BB thread has a persistent **Scratchpad** tab in its side panel. Updates mu
 - `checklist` / `board` / `timeline` — set `source: "tasks"` (+ optional `filter`) to project/mutate canonical `doc.tasks[]`
 - `metrics` — KPI tiles with `delta`, `sparkline`, optional `progress`
 - `table` — searchable/sortable structured grid
+- `choices` — two-way AskUserQuestion-style decision cards (`questions[]` with `options[]`, `recommended`, `multiSelect`, and custom `allowOther` text input)
 - `decision` — weighted criteria matrix with two-way sliders & selection
 - `inputs` — two-way interactive form controls (`slider`, `toggle`, `select`, `radio`, `text`, `number`)
 - `variants` — two-way flip-through design/copy picker (`markdown`, `html`, `swatches`)

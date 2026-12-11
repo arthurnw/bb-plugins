@@ -14,6 +14,7 @@ import {
   AcceptanceStatusSchema,
   AnnotationAnchorSchema,
   ChecklistStatusSchema,
+  ChoiceUpdatePatchSchema,
   InputValueSchema,
   MIGRATIONS,
   SCRATCHPAD_CHANNEL,
@@ -58,6 +59,14 @@ export const rpcContract = defineRpcContract({
       blockId: z.string().min(1),
       weights: z.record(z.string(), z.number().finite()).optional(),
       selectedOptionId: z.string().nullable().optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  updateChoice: {
+    input: ChoiceUpdatePatchSchema.extend({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      questionId: z.string().min(1),
     }),
     output: ScratchpadDocumentSchema,
   },
@@ -530,6 +539,14 @@ export default function plugin(bb: BbPluginApi) {
       const doc = store.updateDecision(threadId, blockId, {
         weights,
         selectedOptionId,
+      });
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateChoice: ({ threadId, blockId, questionId, selectedIds, otherText }) => {
+      const doc = store.updateChoice(threadId, blockId, questionId, {
+        ...(selectedIds !== undefined ? { selectedIds } : {}),
+        ...(otherText !== undefined ? { otherText } : {}),
       });
       publishUpdate(threadId, doc.revision, "user");
       return doc;

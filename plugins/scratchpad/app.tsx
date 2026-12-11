@@ -168,6 +168,18 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
               ? { selectedOptionId: patch.selectedOptionId }
               : {}),
           }),
+        updateChoice: (id, blockId, questionId, patch) =>
+          rpc.call("updateChoice", {
+            threadId: id,
+            blockId,
+            questionId,
+            ...(patch.selectedIds !== undefined
+              ? { selectedIds: patch.selectedIds }
+              : {}),
+            ...(patch.otherText !== undefined
+              ? { otherText: patch.otherText }
+              : {}),
+          }),
         updateInputs: (id, blockId, values) =>
           rpc.call("updateInputs", { threadId: id, blockId, values }),
         moveBoardCard: (id, blockId, cardId, targetColumnId, targetIndex) =>
