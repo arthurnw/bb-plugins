@@ -119,6 +119,51 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+interface ActiveFormatState {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  code: boolean;
+  highlight: boolean;
+}
+
+const EMPTY_FORMATS: ActiveFormatState = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  code: false,
+  highlight: false,
+};
+
+function readActiveFormats(): ActiveFormatState {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return EMPTY_FORMATS;
+  const anchor = sel.anchorNode;
+  const el =
+    anchor?.nodeType === Node.ELEMENT_NODE
+      ? (anchor as Element)
+      : anchor?.parentElement ?? null;
+  if (!el?.closest("[contenteditable='true']")) return EMPTY_FORMATS;
+
+  const safeState = (cmd: string) => {
+    try {
+      return document.queryCommandState(cmd);
+    } catch {
+      return false;
+    }
+  };
+  return {
+    bold: safeState("bold"),
+    italic: safeState("italic"),
+    underline: safeState("underline"),
+    strike: safeState("strikeThrough"),
+    code: Boolean(el.closest("code")),
+    highlight: Boolean(el.closest("mark")),
+  };
+}
+
 function applyWysiwygFormat(
   kind: "bold" | "italic" | "underline" | "strike" | "code" | "highlight" | "clear",
 ) {
@@ -237,6 +282,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     return 276;
   });
   const [editMode, setEditMode] = useState(false);
+  const [activeFormats, setActiveFormats] =
+    useState<ActiveFormatState>(EMPTY_FORMATS);
   const [presentMode, setPresentMode] = useState(false);
   const [recentlyUpdatedIds, setRecentlyUpdatedIds] = useState<Set<string>>(
     () => new Set(),
@@ -284,6 +331,23 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       scrollContainerRef.current.scrollTop = savedScrollTopRef.current;
       savedScrollTopRef.current = null;
     }
+  }, [editMode]);
+
+  // Track active WYSIWYG formatting state at the current caret/selection
+  useEffect(() => {
+    if (!editMode) {
+      setActiveFormats(EMPTY_FORMATS);
+      return;
+    }
+    const sync = () => setActiveFormats(readActiveFormats());
+    document.addEventListener("selectionchange", sync);
+    window.addEventListener("keyup", sync);
+    window.addEventListener("mouseup", sync);
+    return () => {
+      document.removeEventListener("selectionchange", sync);
+      window.removeEventListener("keyup", sync);
+      window.removeEventListener("mouseup", sync);
+    };
   }, [editMode]);
 
   function toggleEditMode() {
@@ -1459,23 +1523,32 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 { kind: "underline", label: "U", title: "Underline (⌘U)", cls: "underline" },
                 { kind: "strike", label: "S", title: "Strikethrough", cls: "line-through" },
                 { kind: "code", label: "</>", title: "Inline code", cls: "font-mono text-[10px]" },
-                { kind: "highlight", label: "Hi", title: "Highlight", cls: "bg-amber-400/30" },
+                { kind: "highlight", label: "Hi", title: "Highlight", cls: "border-b-2 border-amber-400/80" },
               ] as const
-            ).map((btn) => (
-              <button
-                key={btn.kind}
-                type="button"
-                title={btn.title}
-                onMouseDown={(e) => {
-                  // Prevent losing focus/selection in the contentEditable element
-                  e.preventDefault();
-                  applyWysiwygFormat(btn.kind);
-                }}
-                className={`flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[11px] text-foreground transition-colors hover:bg-muted ${btn.cls}`}
-              >
-                {btn.label}
-              </button>
-            ))}
+            ).map((btn) => {
+              const isActive = activeFormats[btn.kind];
+              return (
+                <button
+                  key={btn.kind}
+                  type="button"
+                  title={btn.title}
+                  aria-pressed={isActive}
+                  onMouseDown={(e) => {
+                    // Prevent losing focus/selection in the contentEditable element
+                    e.preventDefault();
+                    applyWysiwygFormat(btn.kind);
+                    setActiveFormats(readActiveFormats());
+                  }}
+                  className={`flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[11px] transition-colors ${btn.cls} ${
+                    isActive
+                      ? "bg-primary/15 text-primary ring-1 ring-primary/35"
+                      : "text-foreground hover:bg-muted"
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              );
+            })}
             <span className="mx-1.5 h-3.5 w-px bg-border" />
             <span className="hidden text-[11px] text-muted-foreground sm:inline">
               {autoNotify ? "Auto-notify on" : "Edits batch until Send"}
