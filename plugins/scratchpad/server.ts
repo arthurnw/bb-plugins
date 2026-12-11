@@ -803,9 +803,61 @@ export default function plugin(bb: BbPluginApi) {
   });
 
   bb.agents.registerTool({
+    name: "scratchpad_reply",
+    description:
+      "Reply inside an existing annotation thread (by annotationId) in this thread's Scratchpad, optionally resolving it in the same call.",
+    presentation: {
+      label: {
+        pending: "Replying to scratchpad note",
+        completed: "Replied to scratchpad note",
+      },
+    },
+    parameters: z.object({
+      annotationId: z.string().min(1),
+      body: z.string().min(1).max(4000),
+      resolve: z.boolean().default(false),
+    }),
+    async execute(args, ctx) {
+      if (!ctx.threadId) {
+        return {
+          content: [{ type: "text", text: "No active threadId for scratchpad" }],
+          isError: true,
+        };
+      }
+      try {
+        const doc = args.resolve
+          ? store.resolveAnnotation(
+              ctx.threadId,
+              args.annotationId,
+              true,
+              true,
+              args.body,
+            )
+          : store.replyToAnnotation(ctx.threadId, args.annotationId, {
+              body: args.body,
+              author: "agent",
+            });
+        publishUpdate(ctx.threadId, doc.revision, "agent", false);
+        return `Replied to ${args.annotationId}${args.resolve ? " and resolved it" : ""} (rev ${doc.revision}).`;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Annotation not found";
+        return {
+          content: [
+            {
+              type: "text",
+              text: `${msg}\nHint: Call scratchpad_read to list current annotation IDs.`,
+            },
+          ],
+          isError: true,
+        };
+      }
+    },
+  });
+
+  bb.agents.registerTool({
     name: "scratchpad_resolve_annotation",
     description:
-      "Mark one or more user annotations in this thread's Scratchpad as resolved (or reopen them), optionally leaving a brief agent note on the same block.",
+      "Resolve (or reopen) one or more user annotations in this thread's Scratchpad, optionally nesting an agent reply in each thread.",
     presentation: {
       label: {
         pending: "Resolving scratchpad notes",
@@ -815,7 +867,7 @@ export default function plugin(bb: BbPluginApi) {
     parameters: z.object({
       annotationIds: z.array(z.string().min(1)).min(1).max(50),
       resolved: z.boolean().default(true),
-      reply: z.string().max(1000).optional(),
+      reply: z.string().max(4000).optional(),
     }),
     async execute(args, ctx) {
       if (!ctx.threadId) {

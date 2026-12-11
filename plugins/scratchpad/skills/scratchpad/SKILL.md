@@ -15,7 +15,7 @@ Each BB thread has a persistent **Scratchpad** tab in its side panel. Updates mu
 - **Use stable `id`s** on blocks, tasks, and items so updates preserve user annotations and toggles.
 - **Prefer incremental updates**: use `scratchpad_upsert_block` (with optional `pageId`/`pageTitle`) and `scratchpad_task_{add,update,remove}` instead of rewriting the whole canvas.
 - **Layout & sub-tabs**: pass `layout` (sanitized HTML/CSS with `<block id="..." />` or `<block id="..." framed />` slots and theme vars like `var(--muted-foreground)`, `var(--border)`, `var(--primary)`). Once the canvas grows long (~5–6+ blocks / ~2–3 screens) or mixes distinct artifacts (e.g. a plan + a UI mockup), split into sub-tabs via `pages: [{ id, title, layout?, blockIds }]`.
-- **Feedback loop**: when notified of unread annotations or user edits, call `scratchpad_read`, incorporate the feedback, and resolve addressed notes with `scratchpad_resolve_annotation` (passing `reply` to nest inside the thread).
+- **Feedback loop**: when notified of unread annotations or user edits, call `scratchpad_read` (or use the `(note_...)` IDs included in the chat message), incorporate the feedback, reply in-thread with `scratchpad_reply` (set `resolve: true` once addressed) or resolve with `scratchpad_resolve_annotation`, rather than answering only in chat.
 
 ## Block types (all require `{ id, type }`, optional `title`)
 
