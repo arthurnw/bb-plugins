@@ -265,7 +265,7 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
         Icon,
         codeTheme: { mode: codeTheme.mode, name: codeTheme.name },
       },
-      onExportHtml: async (id, title, renderedDiagrams) => {
+      onExportHtml: async (id, title, renderedDiagrams, options) => {
         const url = `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/export`;
         const fileName = slugifyFilename(title);
         const resp = await fetch(url, {
@@ -274,6 +274,8 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
           body: JSON.stringify({
             threadId: id,
             renderedDiagrams: renderedDiagrams ?? {},
+            ...(options?.pageId ? { pageId: options.pageId } : {}),
+            ...(options?.blockId ? { blockId: options.blockId } : {}),
           }),
         });
         if (!resp.ok) {

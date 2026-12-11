@@ -439,6 +439,7 @@ export default function plugin(bb: BbPluginApi) {
     threadId: string,
     includeAnnotations: boolean,
     renderedDiagrams?: Record<string, string>,
+    scope?: { pageId?: string; blockId?: string },
   ): Promise<Response> {
     const doc = store.get(threadId);
     if (!doc) return new Response("Scratchpad not found", { status: 404 });
@@ -457,6 +458,8 @@ export default function plugin(bb: BbPluginApi) {
     const snapshot = await buildPortableSnapshot(doc, prefsStore.get(), {
       includeAnnotations,
       renderedDiagrams,
+      pageId: scope?.pageId,
+      blockId: scope?.blockId,
       readSnippet: async (filePath, from, to) => {
         try {
           const res = await readThreadTextSnippet(bb, threadId, filePath, from, to);
@@ -518,12 +521,15 @@ export default function plugin(bb: BbPluginApi) {
         threadId: z.string().min(1),
         includeAnnotations: z.boolean().optional(),
         renderedDiagrams: z.record(z.string(), z.string()).optional(),
+        pageId: z.string().min(1).optional(),
+        blockId: z.string().min(1).optional(),
       })
       .parse(await c.req.json());
     return handleBbExport(
       body.threadId,
       body.includeAnnotations ?? true,
       body.renderedDiagrams,
+      { pageId: body.pageId, blockId: body.blockId },
     );
   });
 
