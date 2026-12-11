@@ -13,7 +13,7 @@
     "name": "Scratchpad",
     "description": "A persistent, interactive side-panel surface per thread where agents draw plans, tasks, charts, diffs, images, or custom HTML — and you can interact or annotate without a blocking loop.",
     "branding": {
-      "icon": "NotebookPen"
+      "icon": "./assets/icon.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx"
