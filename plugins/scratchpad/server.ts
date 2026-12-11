@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -30,7 +29,9 @@ import {
   TaskPrioritySchema,
   ToneSchema,
   buildPortableSnapshot,
+  readNoteImageFile,
   renderExportHtml,
+  saveNoteImageDataUrl,
   slugifyFilename,
   summarizeDocumentForAgent,
   type ScratchpadDocument,
@@ -375,34 +376,15 @@ export default function plugin(bb: BbPluginApi) {
   });
 
   bb.http.route("GET", "/note-image", (c) => {
-    const rel = c.req.query("path");
-    if (!rel || !rel.startsWith("note-images/")) {
-      return c.text("Invalid path", 400);
-    }
-    const base = path.resolve(filesDir, "note-images");
-    const target = path.resolve(filesDir, rel);
-    if (target !== base && !target.startsWith(base + path.sep)) {
-      return c.text("Forbidden", 403);
-    }
-    if (!fs.existsSync(target)) {
+    const rel = c.req.query("path") ?? "";
+    const file = readNoteImageFile(filesDir, rel);
+    if (!file) {
       return c.text("Not found", 404);
     }
-    const ext = path.extname(target).toLowerCase();
-    const mime =
-      ext === ".png"
-        ? "image/png"
-        : ext === ".jpg" || ext === ".jpeg"
-          ? "image/jpeg"
-          : ext === ".webp"
-            ? "image/webp"
-            : ext === ".gif"
-              ? "image/gif"
-              : "application/octet-stream";
-    const bytes = fs.readFileSync(target);
-    return new Response(bytes, {
+    return new Response(new Uint8Array(file.bytes), {
       status: 200,
       headers: {
-        "Content-Type": mime,
+        "Content-Type": file.mime,
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, max-age=3600",
       },
@@ -477,24 +459,9 @@ export default function plugin(bb: BbPluginApi) {
         }
       },
       readNoteImageDataUrl: async (relPath) => {
-        try {
-          const base = path.resolve(filesDir, "note-images");
-          const target = path.resolve(filesDir, relPath);
-          if (target !== base && !target.startsWith(base + path.sep)) return null;
-          if (!fs.existsSync(target)) return null;
-          const ext = path.extname(target).toLowerCase();
-          const mime =
-            ext === ".jpg" || ext === ".jpeg"
-              ? "image/jpeg"
-              : ext === ".webp"
-                ? "image/webp"
-                : ext === ".gif"
-                  ? "image/gif"
-                  : "image/png";
-          return `data:${mime};base64,${fs.readFileSync(target).toString("base64")}`;
-        } catch {
-          return null;
-        }
+        const file = readNoteImageFile(filesDir, relPath);
+        if (!file) return null;
+        return `data:${file.mime};base64,${file.bytes.toString("base64")}`;
       },
     });
 
@@ -596,26 +563,8 @@ export default function plugin(bb: BbPluginApi) {
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },
-    uploadNoteImage: ({ threadId, dataUrl }) => {
-      const match = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(
-        dataUrl,
-      );
-      if (!match) {
-        throw new Error("Unsupported image format (expected png, jpeg, webp, or gif)");
-      }
-      const ext = match[1] === "jpeg" ? "jpg" : match[1];
-      const buf = Buffer.from(match[2], "base64");
-      if (buf.length > 5 * 1024 * 1024) {
-        throw new Error("Pasted image exceeds 5 MB limit");
-      }
-      const dir = safeThreadImagesDir(threadId);
-      fs.mkdirSync(dir, { recursive: true });
-      const fileName = `${randomUUID().slice(0, 12)}.${ext}`;
-      const fullPath = path.join(dir, fileName);
-      fs.writeFileSync(fullPath, buf);
-      const cleanThread = threadId.replace(/[^a-zA-Z0-9_-]/g, "_");
-      return { path: `note-images/${cleanThread}/${fileName}` };
-    },
+    uploadNoteImage: ({ threadId, dataUrl }) =>
+      saveNoteImageDataUrl(filesDir, threadId, dataUrl),
     resolveAnnotation: ({ threadId, annotationId, resolved }) => {
       const doc = store.resolveAnnotation(threadId, annotationId, resolved);
       publishUpdate(threadId, doc.revision, "user");

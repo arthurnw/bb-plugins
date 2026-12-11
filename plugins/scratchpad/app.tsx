@@ -2,6 +2,7 @@ import {
   Markdown,
   definePluginApp,
   experimental_Diff as HostDiff,
+  experimental_Icon as Icon,
   experimental_copyToClipboard as copyToClipboard,
   experimental_saveFile as saveFile,
   experimental_showErrorToast as showErrorToast,
@@ -26,11 +27,10 @@ import {
   ScratchpadView,
   type ScratchpadAdapter,
 } from "@arthurnw/scratchpad-ui";
-import { HandDrawnMermaid } from "@arthurnw/scratchpad-ui/mermaid";
+import { ScratchpadMermaid } from "@arthurnw/scratchpad-ui/mermaid";
 import { PersonalNotesEditor } from "@arthurnw/scratchpad-ui/personal-notes";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { Icon } from "@/components/ui/icon";
 import type { rpcContract } from "@/server";
 import "./app.css";
 
@@ -260,7 +260,7 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
         Markdown,
         Diff: HostDiff,
         Code: BbCode,
-        Diagram: HandDrawnMermaid,
+        Diagram: ScratchpadMermaid,
         PersonalNotes: PersonalNotesEditor,
         Icon,
         codeTheme: { mode: codeTheme.mode, name: codeTheme.name },

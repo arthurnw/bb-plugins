@@ -19,7 +19,8 @@
     "app": "./app.tsx"
   },
   "scripts": {
-    "test": "node --test *.test.ts"
+    "test": "node --test *.test.ts",
+    "sync:tw-tokens": "node scripts/sync-tw-tokens.mjs"
   },
   "bbMarketplace": {},
   "dependencies": {
