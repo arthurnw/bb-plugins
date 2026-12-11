@@ -3,7 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const uiDir = path.resolve(here, "../../../../scratchpad/packages/ui/src");
+const uiDir = fs.realpathSync(
+  path.resolve(here, "../node_modules/@arthurnw/scratchpad-ui/src"),
+);
 const outFile = path.resolve(here, "../tw-ui-tokens.ts");
 
 const tokens = new Set();
