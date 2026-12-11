@@ -2,9 +2,10 @@
 import { experimental_ProviderModelPicker as ProviderModelPicker, experimental_useProviders as useProviders, useRpc } from "@get-bb/plugin-sdk/app";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { BOT_ENVIRONMENTS, type BotEnvironment, type PermissionMode } from "@arthurnw/bb-shared/bots";
-import { modelSpec, sameModel, type ModelSelection, type ModelState } from "@arthurnw/bb-shared/selection";
+import { modelSpec, sameModel, type ModelSelection } from "@arthurnw/bb-shared/selection";
 import { useProjectOptions } from "@arthurnw/bb-shared/projects";
 import type { quickComposeRpcContract } from "./server";
+import { publishModelState, useCachedModelState } from "./model-state-client";
 import { publishStarters, StartersSync, useStarters } from "./starters-client";
 import { emptyStarter, STARTER_NAME_MAX, STARTER_TEXT_MAX, STARTERS_MAX, type Starter, type StarterDraft } from "./starters";
 
@@ -22,11 +23,11 @@ const draftOf = ({ id: _id, importedFrom: _from, ...draft }: Starter): StarterDr
 export function StarterSettings() {
   const rpc = useRpc<typeof quickComposeRpcContract>();
   const starters = useStarters();
-  const [models, setModels] = useState<ModelState | null>(null);
+  const models = useCachedModelState();
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { rpc.call("getModelState", {}).then(setModels, () => {}); }, [rpc]);
+  useEffect(() => { rpc.call("getModelState", {}).then(publishModelState, () => {}); }, [rpc]);
 
   async function save(next: Starter[]) {
     setError(null);

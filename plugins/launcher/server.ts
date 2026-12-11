@@ -67,27 +67,51 @@ export default async function plugin(bb: BbPluginApi) {
   }
   // The catalog only supplies starter presets and display names, so a few
   // minutes of staleness is fine and keeps each overlay open cheap.
+  const CATALOG_TTL_MS = 5 * 60_000;
   let catalogCache: { at: number; catalog: Catalog } | null = null;
-  async function catalog(): Promise<Catalog> {
-    if (catalogCache && Date.now() - catalogCache.at < 5 * 60_000) return catalogCache.catalog;
-    const loaded = await loadCatalog();
-    if ([...loaded.values()].some((models) => models.length > 0)) catalogCache = { at: Date.now(), catalog: loaded };
-    return loaded;
+  let catalogInFlight: Promise<Catalog> | null = null;
+  function refreshCatalog(): Promise<Catalog> {
+    if (catalogInFlight) return catalogInFlight;
+    const pending = loadCatalog().then((loaded) => {
+      if ([...loaded.values()].some((models) => models.length > 0)) catalogCache = { at: Date.now(), catalog: loaded };
+      return loaded;
+    }).finally(() => {
+      if (catalogInFlight === pending) catalogInFlight = null;
+    });
+    catalogInFlight = pending;
+    return pending;
   }
-  async function withNames(state: { presets: ModelPreset[]; selection: ModelSelection | null }) {
+  async function catalog(): Promise<Catalog> {
+    if (catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) return catalogCache.catalog;
+    return refreshCatalog();
+  }
+  // Display names never block an RPC on slow provider catalog fetches: return
+  // cached names immediately and refresh in the background when cold or stale.
+  function cachedCatalog(): Catalog {
+    if (!catalogCache || Date.now() - catalogCache.at >= CATALOG_TTL_MS) {
+      void refreshCatalog().catch(() => {});
+    }
+    return catalogCache?.catalog ?? new Map();
+  }
+  function withNames(state: { presets: ModelPreset[]; selection: ModelSelection | null }) {
     const names: Record<string, string> = {};
-    for (const [providerId, models] of await catalog()) {
+    for (const [providerId, models] of cachedCatalog()) {
       for (const model of models) if (model.displayName) names[modelKey({ providerId, model: model.id })] = model.displayName;
     }
     return { ...state, names };
   }
-  // Writes are serialized so a selection change cannot overwrite a preset edit.
-  let queue: Promise<unknown> = Promise.resolve();
-  const exclusive = <T,>(operation: () => Promise<T>): Promise<T> => {
-    const result = queue.then(operation);
-    queue = result.catch(() => {});
-    return result;
+  // Model state and starters are independent; serialize each separately so
+  // starter imports never block model reads or writes.
+  const createQueue = () => {
+    let queue: Promise<unknown> = Promise.resolve();
+    return <T,>(operation: () => Promise<T>): Promise<T> => {
+      const result = queue.then(operation);
+      queue = result.catch(() => {});
+      return result;
+    };
   };
+  const exclusiveModel = createQueue();
+  const exclusiveStarters = createQueue();
   async function readModelState() {
     const saved = await bb.storage.kv.get(MODEL_STATE_KEY);
     if (saved != null) return savedModelStateSchema.parse(saved);
@@ -111,7 +135,7 @@ export default async function plugin(bb: BbPluginApi) {
     return starters;
   };
   // Persona bots from the Bots plugin become Starters, once each.
-  const importBots = () => exclusive(async () => {
+  const importBots = () => exclusiveStarters(async () => {
     let bots;
     try {
       ({ bots } = await bb.sdk.plugins.callRpc({ pluginId: BOTS_PLUGIN_ID, method: "listPersonaBots", input: {}, outputSchema: botsRpcContract.listPersonaBots.output }));
@@ -122,8 +146,11 @@ export default async function plugin(bb: BbPluginApi) {
     return writeStarters(next);
   });
   // bb.sdk answers once the server listens.
-  const firstImport = setTimeout(() => { void importBots().catch((error) => bb.log.warn(`starter import failed: ${String(error)}`)); }, 5_000);
-  bb.onDispose(() => clearTimeout(firstImport));
+  const firstWarm = setTimeout(() => {
+    void importBots().catch((error) => bb.log.warn(`starter import failed: ${String(error)}`));
+    void refreshCatalog().catch((error) => bb.log.warn(`catalog warm failed: ${String(error)}`));
+  }, 5_000);
+  bb.onDispose(() => clearTimeout(firstWarm));
 
   // A thread's Starter: seeded as plugin metadata by the overlay, or written by
   // the dispatch hook for bb's own composer. Also kept here, in case
@@ -145,15 +172,15 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   bb.rpc.register(quickComposeRpcContract, {
-    getModelState: () => exclusive(async () => withNames(await readModelState())),
-    restoreDefaultPresets: () => exclusive(async () => {
+    getModelState: () => exclusiveModel(async () => withNames(await readModelState())),
+    restoreDefaultPresets: () => exclusiveModel(async () => {
       catalogCache = null;
       const presets = resolveDefaultPresets(await catalog());
       if (presets.length === 0) throw new Error("No default presets are available for this machine's providers.");
       return writeModelState({ ...await readModelState(), presets });
     }),
-    savePresets: ({ presets }) => exclusive(async () => writeModelState({ ...await readModelState(), presets })),
-    setSelection: ({ selection }) => exclusive(async () => writeModelState({ ...await readModelState(), selection })),
+    savePresets: ({ presets }) => exclusiveModel(async () => writeModelState({ ...await readModelState(), presets })),
+    setSelection: ({ selection }) => exclusiveModel(async () => writeModelState({ ...await readModelState(), selection })),
     async existingRefs({ projectId, hostId }) {
       return host.call("listRefs", { sourcePath: await sourcePath(projectId, hostId) }, { hostId });
     },
@@ -166,7 +193,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { threadId: thread.id };
     },
     listStarters: async () => ({ starters: await importBots() }),
-    saveStarters: ({ starters: next }) => exclusive(async () => ({ starters: await writeStarters(next) })),
+    saveStarters: ({ starters: next }) => exclusiveStarters(async () => ({ starters: await writeStarters(next) })),
     async forkThread({ sourceThreadId, sourceSeqEnd, request }) {
       const thread = await bb.sdk.threads.fork({ sourceThreadId, sourceSeqEnd, input: request.input, environment: request.environment,
         permissionMode: request.permissionMode });

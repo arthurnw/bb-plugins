@@ -1,6 +1,7 @@
 import { experimental_ProviderModelPicker as ProviderModelPicker, useRpc } from "@get-bb/plugin-sdk/app";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { quickComposeRpcContract } from "./server";
+import { publishModelState, useCachedModelState } from "./model-state-client";
 import { MAX_PRESETS, modelSpec, sameModel, type ModelPreset, type ModelSelection, type ModelState } from "@arthurnw/bb-shared/selection";
 
 const button: CSSProperties = { padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 6, background: "transparent", color: "var(--foreground)", cursor: "pointer", fontSize: 13 };
@@ -9,12 +10,13 @@ const input: CSSProperties = { flex: "1 1 160px", minWidth: 0, padding: "5px 8px
 
 export function PresetSettings() {
   const rpc = useRpc<typeof quickComposeRpcContract>();
-  const [state, setState] = useState<ModelState | null>(null);
+  const cached = useCachedModelState();
+  const [state, setState] = useState<ModelState | null>(cached);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
 
-  const load = useCallback(() => rpc.call("getModelState", {}).then(setState, (e) => setError(String(e))), [rpc]);
+  const load = useCallback(() => rpc.call("getModelState", {}).then((next) => { publishModelState(next); setState(next); }, (e) => setError(String(e))), [rpc]);
   useEffect(() => { void load(); }, [load]);
 
   // Updates the list at once and rolls back to the saved list if saving fails.
@@ -22,7 +24,7 @@ export function PresetSettings() {
     if (!state) return;
     setState({ ...state, presets });
     setError(null);
-    try { setState(await rpc.call("savePresets", { presets })); }
+    try { const next = await rpc.call("savePresets", { presets }); publishModelState(next); setState(next); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); void load(); }
   }
   const update = (id: string, patch: Partial<ModelPreset>) =>
@@ -37,7 +39,7 @@ export function PresetSettings() {
   async function restore() {
     setBusy(true);
     setError(null);
-    try { setState(await rpc.call("restoreDefaultPresets", {})); setConfirmRestore(false); }
+    try { const next = await rpc.call("restoreDefaultPresets", {}); publishModelState(next); setState(next); setConfirmRestore(false); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }

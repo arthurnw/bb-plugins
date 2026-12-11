@@ -11,6 +11,7 @@ import { cycle, ProjectList, useProjectOptions } from "@arthurnw/bb-shared/proje
 import type { BotEnvironment, PermissionMode } from "@arthurnw/bb-shared/bots";
 import type { ModelSelection, ModelState } from "@arthurnw/bb-shared/selection";
 import type { quickComposeRpcContract } from "./server";
+import { ModelStateSync, publishModelState, useCachedModelState } from "./model-state-client";
 import { StartersSync, useStarters } from "./starters-client";
 import type { Starter } from "./starters";
 import { quickCompose, subscribe, type QuickComposeKind, type QuickComposeSession } from "./overlay-store";
@@ -28,13 +29,15 @@ const LABELS: Record<QuickComposeKind, { dialog: string; placeholder: string }> 
 };
 
 const SEED_FOR: Record<BotEnvironment, "named" | "existing" | "checkout"> = { "named-worktree": "named", "existing-branch": "existing", checkout: "checkout" };
+const EMPTY_MODEL_STATE: ModelState = { presets: [], selection: null, names: {} };
 
 function Session({ session, kind, visible, focusRequest }: {
   session: QuickComposeSession; kind: QuickComposeKind; visible: boolean; focusRequest: number;
 }) {
   const rpc = useRpc<typeof quickComposeRpcContract>();
   const sidebar = useSidebarThreads();
-  const [source, setSource] = useState<{ projectId: string | null; environmentId: string | null }>();
+  const [source, setSource] = useState<{ projectId: string | null; environmentId: string | null } | undefined>(() =>
+    kind === "new-thread" ? { projectId: session.projectId, environmentId: null } : undefined);
   const [projectId, setProjectId] = useState(session.projectId);
   const [popup, setPopup] = useState<"project" | "model" | null>(null);
   const [focus, setFocus] = useState(0);
@@ -61,18 +64,25 @@ function Session({ session, kind, visible, focusRequest }: {
 
   // A fork keeps its source's provider and model, so only the other kinds load presets.
   const customModel = kind !== "fork";
-  const [modelState, setModelState] = useState<ModelState>();
-  const [model, setModel] = useState<ModelSelection | null>(null);
+  const cachedModelState = useCachedModelState();
+  const [modelFailed, setModelFailed] = useState(false);
+  const modelState = cachedModelState ?? (modelFailed ? EMPTY_MODEL_STATE : undefined);
+  const [pickedModel, setModel] = useState<ModelSelection | null>(() =>
+    cachedModelState ? (cachedModelState.selection ?? cachedModelState.presets[0] ?? null) : null);
+  const model = pickedModel ?? modelState?.selection ?? modelState?.presets[0] ?? null;
+  useEffect(() => {
+    if (!customModel || !modelState || pickedModel) return;
+    // Latch the initial model once so background refreshes do not shift an open session.
+    const initial = modelState.selection ?? modelState.presets[0] ?? null;
+    if (initial) setModel(initial);
+  }, [customModel, modelState, pickedModel]);
   useEffect(() => {
     if (!customModel) return;
-    rpc.call("getModelState", {}).then(
-      // A bot chosen before this resolves keeps its model.
-      state => { setModelState(state); setModel(current => current ?? state.selection ?? state.presets[0] ?? null); },
-      () => setModelState({ presets: [], selection: null, names: {} }));
+    rpc.call("getModelState", {}).then(publishModelState, () => setModelFailed(true));
   }, [rpc, customModel]);
   // Presets may have been edited in settings since this session mounted.
   useEffect(() => {
-    if (popup === "model") rpc.call("getModelState", {}).then(setModelState, () => {});
+    if (popup === "model") rpc.call("getModelState", {}).then(publishModelState, () => {});
   }, [popup, rpc]);
   // Starters share the model picker. One applies to the new thread only.
   const starters = useStarters();
@@ -98,7 +108,7 @@ function Session({ session, kind, visible, focusRequest }: {
   };
   const chooseModel = (selection: ModelSelection, from: "preset" | "custom") => {
     setModel(selection);
-    void rpc.call("setSelection", { selection }).then(setModelState, () => {});
+    void rpc.call("setSelection", { selection }).then(publishModelState, () => {});
     if (from === "preset") { setPopup(null); setFocus(n => n + 1); }
   };
   const choose = (id: string) => { setProjectId(id); setPopup(null); setFocus(n => n + 1); };
@@ -153,7 +163,7 @@ function Session({ session, kind, visible, focusRequest }: {
     draftKey={draftKey} focusRequest={visible ? focusRequest + focus : undefined}
     placeholder={kind === "fork" && session.sourceSeqEnd !== null ? "Fork from this message into a new worktree" : LABELS[kind].placeholder}
     hint={!(kind === "fork" && session.sourceSeqEnd !== null)}
-    ready={!!source && (kind !== "fork" || !!forkBase) && (!customModel || !!modelState) && starters !== null}
+    ready={!!source && (kind !== "fork" || !!forkBase) && (!customModel || !!modelState)}
     composerProps={source ? {
       defaultProviderId: model?.providerId,
       defaultModel: model?.model,
@@ -185,7 +195,7 @@ function Session({ session, kind, visible, focusRequest }: {
       {popup === "project"
         ? <ProjectList selectedLabel="last chosen here" selectedId={projectId} onChoose={option => choose(option.id)} onClose={() => { setPopup(null); setFocus(n => n + 1); }} />
         : <ModelList starters={kind === "fork" ? [] : starters ?? []} starter={starter} onChooseStarter={next => chooseStarter(next && (starters?.find(item => item.id === next.id) ?? null))} presets={modelState?.presets ?? []} names={modelState?.names ?? {}} selection={model} onChoose={chooseModel}
-            onSavePresets={async presets => { setModelState(await rpc.call("savePresets", { presets })); }}
+            onSavePresets={async presets => { publishModelState(await rpc.call("savePresets", { presets })); }}
             onClose={() => { setPopup(null); setFocus(n => n + 1); }} />}
     </div>}
   </ComposerDialog>;
@@ -199,7 +209,7 @@ let overlayMounts = 0;
 function Overlay() {
   useEffect(() => { overlayMounts++; return () => { overlayMounts--; }; }, []);
   const state = useSyncExternalStore(subscribe, quickCompose.getState, quickCompose.getState);
-  return <TooltipProvider delayDuration={300}><StartersSync />{(["new-thread", "handoff", "fork"] as const).map(kind => {
+  return <TooltipProvider delayDuration={300}><StartersSync /><ModelStateSync />{(["new-thread", "handoff", "fork"] as const).map(kind => {
     const session = state.sessions[kind];
     return session && <Session key={session.id} session={session} kind={kind} visible={state.active === kind} focusRequest={state.focusRequest} />;
   })}</TooltipProvider>;

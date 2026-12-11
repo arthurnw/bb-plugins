@@ -5,9 +5,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { quickComposeRpcContract } from "./server";
 import { HOST_MODEL_PICKER, ModelList, modelLabel, ModelTrigger, projectShortcut, useModelSlot, type PickerStarter } from "@arthurnw/bb-shared/composer";
-import type { ModelSelection, ModelState } from "@arthurnw/bb-shared/selection";
+import type { ModelSelection } from "@arthurnw/bb-shared/selection";
 import { markEnvironmentApplied } from "./default-environment";
 import { EXISTING_PROVIDER_ID } from "./existing-branch";
+import { publishModelState, useCachedModelState } from "./model-state-client";
 import { PROVIDER_ID } from "./named-worktree";
 import { useStarters } from "./starters-client";
 import { STARTER_METADATA_KEY, type Starter } from "./starters";
@@ -94,9 +95,9 @@ function currentSelection(selection: ComposerSelection | null): ModelSelection |
 
 function useModelState() {
   const rpc = useRpc<typeof quickComposeRpcContract>();
-  const [state, setState] = useState<ModelState | null>(null);
-  useEffect(() => { rpc.call("getModelState", {}).then(setState, () => {}); }, [rpc]);
-  return { state, setState, rpc };
+  const state = useCachedModelState();
+  useEffect(() => { rpc.call("getModelState", {}).then(publishModelState, () => {}); }, [rpc]);
+  return { state, setState: publishModelState, rpc };
 }
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
