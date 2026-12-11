@@ -44,7 +44,7 @@ All blocks require `{ id, type }` and accept an optional `title`.
 13. `compare`: `{ beforeSrc, afterSrc, beforeLabel?, afterLabel?, mode?: "slider"|"side-by-side"|"blink", caption? }` *(visual before/after wipe slider & blink diff for screenshots)*
 14. `timeline`: `{ events: [{ id, at, title, detail?, tone?, tag? }] }` *(chronological milestones / incident log)*
 15. `acceptance`: `{ items: [{ id, criterion, status: "passed"|"failed"|"blocked"|"claimed"|"pending", evidence?, file? }] }` *(two-way verification checklist with evidence)*
-16. `code_tour`: `{ steps: [{ id, title, path, from?, to?, content?, note }] }` *(multi-file guided code walkthrough)*
+16. `code_tour`: `{ steps: [{ id, title, note, path?, from?, to?, content?, patch?, files?: [{ path, label?, from?, to?, content?, patch?, view? }] }] }` *(multi-stage, multi-file Guided Code Review supporting both live snippets and unified diffs)*
 17. `variants`: `{ options: [{ id, label, detail?, markdown?, html?, swatches? }], selectedId? }` *(two-way flip-through design/copy variant picker)*
 18. `html`: `{ html, height?, fullBleed?: boolean, state?: {} }` — sandboxed iframe with BB theme CSS variables injected (`--background`, `--foreground`, `--primary`, `--border`, etc.) and `window.scratchpad.{getState(), setState(patch), proposeToChat(text)}`. Set `fullBleed: true` on a single `html` block to take the entire side-panel viewport.
 

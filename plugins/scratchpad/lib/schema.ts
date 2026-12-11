@@ -328,14 +328,29 @@ export const AcceptanceBlockSchema = z.object({
   items: z.array(AcceptanceItemSchema).min(1).max(100),
 });
 
-export const CodeTourStepSchema = z.object({
-  id: z.string().min(1).max(120),
-  title: z.string().min(1).max(200),
+export const CodeTourFileSchema = z.object({
   path: z.string().min(1).max(500),
+  label: z.string().max(120).optional(),
   from: z.number().int().min(1).optional(),
   to: z.number().int().min(1).optional(),
   content: z.string().optional(),
-  note: z.string().max(2000),
+  patch: z.string().optional(),
+  view: z.enum(["unified", "split"]).optional(),
+});
+export type CodeTourFile = z.infer<typeof CodeTourFileSchema>;
+
+export const CodeTourStepSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(200),
+  note: z.string().max(4000),
+  /** Single-file shorthand (still supported) */
+  path: z.string().min(1).max(500).optional(),
+  from: z.number().int().min(1).optional(),
+  to: z.number().int().min(1).optional(),
+  content: z.string().optional(),
+  patch: z.string().optional(),
+  /** Multi-file stage support for Devin/Plannotator-style Guided Reviews */
+  files: z.array(CodeTourFileSchema).max(12).optional(),
 });
 
 export const CodeTourBlockSchema = z.object({
