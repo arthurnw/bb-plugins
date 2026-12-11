@@ -5,12 +5,12 @@ import type { AnnotationAnchor, ScratchpadBlock } from "@/lib/schema";
 
 type BoardBlockData = Extract<ScratchpadBlock, { type: "board" }>;
 
-const CARD_TONE_BAR: Record<string, string> = {
-  default: "border-l-border",
-  info: "border-l-primary",
-  success: "border-l-emerald-500",
-  warning: "border-l-amber-500",
-  danger: "border-l-destructive",
+const TAG_TONE: Record<string, string> = {
+  default: "bg-muted text-muted-foreground",
+  info: "bg-primary/12 text-primary",
+  success: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
+  warning: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  danger: "bg-destructive/12 text-destructive",
 };
 
 interface BoardBlockProps {
@@ -98,9 +98,9 @@ export function BoardBlock({
                     setDragCardId(null);
                     setOverColId(null);
                   }}
-                  className={`group/card cursor-grab rounded-md border border-l-2 border-border/70 bg-card p-2.5 shadow-2xs transition hover:border-border active:cursor-grabbing ${
-                    CARD_TONE_BAR[card.tone ?? "default"]
-                  } ${dragCardId === card.id ? "opacity-50" : ""}`}
+                  className={`group/card cursor-grab rounded-md border border-border/70 bg-card p-2.5 shadow-2xs transition hover:border-border active:cursor-grabbing ${
+                    dragCardId === card.id ? "opacity-50" : ""
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
                     <div className="text-xs font-medium leading-snug text-foreground">
@@ -130,7 +130,11 @@ export function BoardBlock({
                   )}
                   {card.tag && (
                     <div className="mt-1.5">
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          TAG_TONE[card.tone ?? "default"]
+                        }`}
+                      >
                         {card.tag}
                       </span>
                     </div>
