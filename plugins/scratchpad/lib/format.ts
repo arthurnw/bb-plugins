@@ -204,6 +204,23 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
       out.push(
         `- **${label}**: ${vals.length > 0 ? vals.join(", ") : "no values set"}`,
       );
+    } else if (block.type === "board") {
+      const colSummary = block.columns
+        .map((c) => `${c.title} (${c.cards.length})`)
+        .join(" | ");
+      out.push(`- **${label}**: ${colSummary}`);
+    } else if (block.type === "acceptance") {
+      const passed = block.items.filter((i) => i.status === "passed").length;
+      out.push(`- **${label}**: ${passed}/${block.items.length} passed`);
+      for (const item of block.items) {
+        out.push(`  - [${item.status}] (${item.id}) ${item.criterion}`);
+      }
+    } else if (block.type === "variants") {
+      const picked = block.selectedId
+        ? block.options.find((o) => o.id === block.selectedId)?.label ??
+          block.selectedId
+        : "none";
+      out.push(`- **${label}**: selected=${picked}`);
     } else if (block.type === "html") {
       const stateKeys = block.state ? Object.keys(block.state) : [];
       out.push(

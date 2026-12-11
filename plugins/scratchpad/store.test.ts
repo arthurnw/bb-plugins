@@ -264,6 +264,52 @@ describe("ScratchpadStore", () => {
     }
   });
 
+  it("supports board card moves, acceptance toggles, and variant picks", () => {
+    const store = createStore();
+    store.setDoc("thr_7", {
+      title: "v2 blocks",
+      blocks: [
+        {
+          id: "kanban",
+          type: "board",
+          columns: [
+            { id: "todo", title: "To Do", cards: [{ id: "c1", title: "Build MCP" }] },
+            { id: "done", title: "Done", cards: [] },
+          ],
+        },
+        {
+          id: "acc",
+          type: "acceptance",
+          items: [{ id: "a1", criterion: "Tests pass", status: "pending" }],
+        },
+        {
+          id: "var",
+          type: "variants",
+          options: [
+            { id: "v1", label: "Option A" },
+            { id: "v2", label: "Option B" },
+          ],
+        },
+      ],
+    });
+
+    const d1 = store.moveBoardCard("thr_7", "kanban", "c1", "done");
+    const board = d1.blocks[0];
+    assert.equal(board.type, "board");
+    if (board.type === "board") {
+      assert.equal(board.columns[0].cards.length, 0);
+      assert.equal(board.columns[1].cards[0].id, "c1");
+    }
+
+    const d2 = store.updateAcceptanceStatus("thr_7", "acc", "a1", "passed");
+    const d3 = store.selectVariant("thr_7", "var", "v2");
+    assert.equal(d3.pendingEdits.length, 3);
+    const summary = summarizeDocumentForAgent(d3);
+    assert.ok(summary.includes("Done (1)"));
+    assert.ok(summary.includes("1/1 passed"));
+    assert.ok(summary.includes("selected=Option B"));
+  });
+
   it("deletes scratchpad on clear", () => {
     const store = createStore();
     store.setDoc("thr_3", {

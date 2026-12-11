@@ -12,6 +12,7 @@ import { z } from "zod";
 import { readThreadImage, readThreadTextSnippet } from "./lib/files.ts";
 import { summarizeDocumentForAgent } from "./lib/format.ts";
 import {
+  AcceptanceStatusSchema,
   AnnotationAnchorSchema,
   ChecklistStatusSchema,
   InputValueSchema,
@@ -52,6 +53,33 @@ export const rpcContract = defineRpcContract({
       threadId: z.string().min(1),
       blockId: z.string().min(1),
       values: z.record(z.string(), InputValueSchema),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  moveBoardCard: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      cardId: z.string().min(1),
+      targetColumnId: z.string().min(1),
+      targetIndex: z.number().int().min(0).optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  updateAcceptanceStatus: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      itemId: z.string().min(1),
+      status: AcceptanceStatusSchema,
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  selectVariant: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+      selectedId: z.string().nullable(),
     }),
     output: ScratchpadDocumentSchema,
   },
@@ -334,6 +362,33 @@ export default function plugin(bb: BbPluginApi) {
     },
     updateInputs: ({ threadId, blockId, values }) => {
       const doc = store.updateInputs(threadId, blockId, values);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    moveBoardCard: ({
+      threadId,
+      blockId,
+      cardId,
+      targetColumnId,
+      targetIndex,
+    }) => {
+      const doc = store.moveBoardCard(
+        threadId,
+        blockId,
+        cardId,
+        targetColumnId,
+        targetIndex,
+      );
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateAcceptanceStatus: ({ threadId, blockId, itemId, status }) => {
+      const doc = store.updateAcceptanceStatus(threadId, blockId, itemId, status);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    selectVariant: ({ threadId, blockId, selectedId }) => {
+      const doc = store.selectVariant(threadId, blockId, selectedId);
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },

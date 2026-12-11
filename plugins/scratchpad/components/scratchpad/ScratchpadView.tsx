@@ -19,6 +19,7 @@ import {
 } from "@/lib/format";
 import {
   SCRATCHPAD_CHANNEL,
+  type AcceptanceStatus,
   type AnnotationAnchor,
   type ChecklistStatus,
   type InputValue,
@@ -38,9 +39,13 @@ import {
   extractReferencedBlockIds,
 } from "./HtmlLayoutRenderer";
 import { NotesSidebar } from "./NotesSidebar";
+import { AcceptanceBlock } from "./blocks/AcceptanceBlock";
+import { BoardBlock } from "./blocks/BoardBlock";
 import { ChartBlock } from "./blocks/ChartBlock";
 import { ChecklistBlock } from "./blocks/ChecklistBlock";
 import { CodeBlock } from "./blocks/CodeBlock";
+import { CodeTourBlock } from "./blocks/CodeTourBlock";
+import { CompareBlock } from "./blocks/CompareBlock";
 import { DecisionBlock } from "./blocks/DecisionBlock";
 import { DiagramBlock } from "./blocks/DiagramBlock";
 import { DiffBlock } from "./blocks/DiffBlock";
@@ -50,6 +55,8 @@ import { InputsBlock } from "./blocks/InputsBlock";
 import { MarkdownBlock } from "./blocks/MarkdownBlock";
 import { MetricsBlock } from "./blocks/MetricsBlock";
 import { TableBlock } from "./blocks/TableBlock";
+import { TimelineBlock } from "./blocks/TimelineBlock";
+import { VariantsBlock } from "./blocks/VariantsBlock";
 import {
   BODY_FONTS,
   DEFAULT_FONT_PREFS,
@@ -711,6 +718,63 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     }
   }
 
+  async function handleMoveBoardCard(
+    blockId: string,
+    cardId: string,
+    targetColumnId: string,
+    targetIndex?: number,
+  ) {
+    try {
+      const next = await rpc.call("moveBoardCard", {
+        threadId,
+        blockId,
+        cardId,
+        targetColumnId,
+        ...(targetIndex !== undefined ? { targetIndex } : {}),
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not move board card" });
+    }
+  }
+
+  async function handleUpdateAcceptance(
+    blockId: string,
+    itemId: string,
+    status: AcceptanceStatus,
+  ) {
+    try {
+      const next = await rpc.call("updateAcceptanceStatus", {
+        threadId,
+        blockId,
+        itemId,
+        status,
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not update criterion" });
+    }
+  }
+
+  async function handleSelectVariant(
+    blockId: string,
+    selectedId: string | null,
+  ) {
+    try {
+      const next = await rpc.call("selectVariant", {
+        threadId,
+        blockId,
+        selectedId,
+      });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not select variant" });
+    }
+  }
+
   async function handleUpdateHtmlState(
     blockId: string,
     state: Record<string, unknown>,
@@ -945,7 +1009,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       (block.type === "code" ||
         block.type === "diff" ||
         block.type === "diagram" ||
-        block.type === "chart");
+        block.type === "chart" ||
+        block.type === "compare");
 
     return (
       <BlockShell
@@ -986,6 +1051,17 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           onEditTableRows: (action) => void handleEditTableRows(block.id, action),
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
           onUpdateInputs: (values) => void handleUpdateInputs(block.id, values),
+          onMoveBoardCard: (cardId, targetColumnId, targetIndex) =>
+            void handleMoveBoardCard(
+              block.id,
+              cardId,
+              targetColumnId,
+              targetIndex,
+            ),
+          onUpdateAcceptance: (itemId, status) =>
+            void handleUpdateAcceptance(block.id, itemId, status),
+          onSelectVariant: (selectedId) =>
+            void handleSelectVariant(block.id, selectedId),
           onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
           onProposeToChat: (text) => handleInsertToComposer(text),
           onAnnotate: (anchor) => openComposer(block.id, anchor),
@@ -1919,6 +1995,13 @@ function renderBlockBody(
       selectedOptionId?: string | null;
     }) => void;
     onUpdateInputs: (values: Record<string, InputValue>) => void;
+    onMoveBoardCard: (
+      cardId: string,
+      targetColumnId: string,
+      targetIndex?: number,
+    ) => void;
+    onUpdateAcceptance: (itemId: string, status: AcceptanceStatus) => void;
+    onSelectVariant: (selectedId: string | null) => void;
     onUpdateHtmlState: (state: Record<string, unknown>) => void;
     onProposeToChat: (text: string) => void;
     onAnnotate: (anchor: AnnotationAnchor) => void;
@@ -2005,6 +2088,50 @@ function renderBlockBody(
         <InputsBlock
           block={block}
           onUpdateValues={handlers.onUpdateInputs}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "board":
+      return (
+        <BoardBlock
+          block={block}
+          onMoveCard={handlers.onMoveBoardCard}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "compare":
+      return (
+        <CompareBlock
+          threadId={handlers.threadId}
+          block={block}
+          onAnnotateBlock={handlers.onAnnotateBlock}
+        />
+      );
+    case "timeline":
+      return <TimelineBlock block={block} onAnnotate={handlers.onAnnotate} />;
+    case "acceptance":
+      return (
+        <AcceptanceBlock
+          block={block}
+          onUpdateStatus={handlers.onUpdateAcceptance}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "code_tour":
+      return (
+        <CodeTourBlock
+          threadId={handlers.threadId}
+          block={block}
+          themeMode={handlers.themeMode}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "variants":
+      return (
+        <VariantsBlock
+          block={block}
+          themeVars={handlers.themeVars}
+          onSelectVariant={handlers.onSelectVariant}
           onAnnotate={handlers.onAnnotate}
         />
       );

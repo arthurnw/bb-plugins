@@ -258,6 +258,108 @@ export const InputsBlockSchema = z.object({
   values: z.record(z.string(), InputValueSchema).optional(),
 });
 
+export const BoardCardSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(240),
+  detail: z.string().max(1000).optional(),
+  tag: z.string().max(40).optional(),
+  tone: ToneSchema.optional(),
+});
+export type BoardCard = z.infer<typeof BoardCardSchema>;
+
+export const BoardColumnSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(120),
+  cards: z.array(BoardCardSchema).max(100),
+});
+
+export const BoardBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("board"),
+  columns: z.array(BoardColumnSchema).min(1).max(8),
+});
+
+export const CompareBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("compare"),
+  beforeSrc: z.string().min(1).max(1000),
+  afterSrc: z.string().min(1).max(1000),
+  beforeLabel: z.string().max(80).default("Before"),
+  afterLabel: z.string().max(80).default("After"),
+  mode: z.enum(["slider", "side-by-side", "blink"]).default("slider"),
+  caption: z.string().max(500).optional(),
+});
+
+export const TimelineEventSchema = z.object({
+  id: z.string().min(1).max(120),
+  at: z.string().min(1).max(80),
+  title: z.string().min(1).max(240),
+  detail: z.string().max(1200).optional(),
+  tone: ToneSchema.optional(),
+  tag: z.string().max(40).optional(),
+});
+
+export const TimelineBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("timeline"),
+  events: z.array(TimelineEventSchema).min(1).max(100),
+});
+
+export const AcceptanceStatusSchema = z.enum([
+  "passed",
+  "failed",
+  "blocked",
+  "claimed",
+  "pending",
+]);
+export type AcceptanceStatus = z.infer<typeof AcceptanceStatusSchema>;
+
+export const AcceptanceItemSchema = z.object({
+  id: z.string().min(1).max(120),
+  criterion: z.string().min(1).max(400),
+  status: AcceptanceStatusSchema.default("pending"),
+  evidence: z.string().max(1000).optional(),
+  file: z.string().max(400).optional(),
+});
+
+export const AcceptanceBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("acceptance"),
+  items: z.array(AcceptanceItemSchema).min(1).max(100),
+});
+
+export const CodeTourStepSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(200),
+  path: z.string().min(1).max(500),
+  from: z.number().int().min(1).optional(),
+  to: z.number().int().min(1).optional(),
+  content: z.string().optional(),
+  note: z.string().max(2000),
+});
+
+export const CodeTourBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("code_tour"),
+  steps: z.array(CodeTourStepSchema).min(1).max(30),
+});
+
+export const VariantOptionSchema = z.object({
+  id: z.string().min(1).max(120),
+  label: z.string().min(1).max(160),
+  detail: z.string().max(600).optional(),
+  markdown: z.string().optional(),
+  html: z.string().optional(),
+  swatches: z.array(z.string().max(40)).max(8).optional(),
+});
+
+export const VariantsBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("variants"),
+  options: z.array(VariantOptionSchema).min(1).max(12),
+  selectedId: z.string().nullable().optional(),
+});
+
 export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
   MarkdownBlockSchema,
   ChecklistBlockSchema,
@@ -271,6 +373,12 @@ export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
   ImageBlockSchema,
   HtmlBlockSchema,
   InputsBlockSchema,
+  BoardBlockSchema,
+  CompareBlockSchema,
+  TimelineBlockSchema,
+  AcceptanceBlockSchema,
+  CodeTourBlockSchema,
+  VariantsBlockSchema,
 ]);
 export type ScratchpadBlock = z.infer<typeof ScratchpadBlockSchema>;
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import {
   ScratchpadDocumentSchema,
+  type AcceptanceStatus,
   type AnnotationAnchor,
   type ChecklistStatus,
   type InputValue,
@@ -717,6 +718,165 @@ export class ScratchpadStore {
         summary,
       },
       `inputs (${blockId})`,
+    );
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  moveBoardCard(
+    threadId: string,
+    blockId: string,
+    cardId: string,
+    targetColumnId: string,
+    targetIndex?: number,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let summary = "";
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "board") return block;
+      let movingCard: (typeof block.columns)[number]["cards"][number] | null =
+        null;
+      let fromColTitle = "";
+      const stripped = block.columns.map((col) => {
+        const idx = col.cards.findIndex((c) => c.id === cardId);
+        if (idx >= 0) {
+          movingCard = col.cards[idx];
+          fromColTitle = col.title;
+          return { ...col, cards: col.cards.filter((c) => c.id !== cardId) };
+        }
+        return col;
+      });
+      if (!movingCard) return block;
+      const card = movingCard as (typeof block.columns)[number]["cards"][number];
+      const nextCols = stripped.map((col) => {
+        if (col.id !== targetColumnId) return col;
+        found = true;
+        const cards = [...col.cards];
+        const insertAt =
+          targetIndex !== undefined
+            ? Math.max(0, Math.min(cards.length, targetIndex))
+            : cards.length;
+        cards.splice(insertAt, 0, card);
+        summary =
+          fromColTitle === col.title
+            ? `Reordered "${card.title}" in ${col.title}`
+            : `Moved "${card.title}": ${fromColTitle} → ${col.title}`;
+        return { ...col, cards };
+      });
+      return { ...block, columns: nextCols };
+    });
+
+    if (!found) {
+      throw new Error(`Board card "${cardId}" or column "${targetColumnId}" not found`);
+    }
+
+    const pendingEdits = this.pushEdit(existing, {
+      target: `board (${blockId})`,
+      summary,
+    });
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  updateAcceptanceStatus(
+    threadId: string,
+    blockId: string,
+    itemId: string,
+    status: AcceptanceStatus,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let criterion = "";
+    let prevStatus: AcceptanceStatus = "pending";
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "acceptance") return block;
+      return {
+        ...block,
+        items: block.items.map((item) => {
+          if (item.id !== itemId) return item;
+          found = true;
+          criterion = item.criterion;
+          prevStatus = item.status;
+          return { ...item, status };
+        }),
+      };
+    });
+
+    if (!found) {
+      throw new Error(`Acceptance item "${itemId}" not found in "${blockId}"`);
+    }
+
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `acceptance (${blockId})`,
+        summary: `Set "${criterion.slice(0, 80)}": ${prevStatus} → ${status}`,
+      },
+      `acceptance (${blockId})::${itemId}`,
+    );
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
+  selectVariant(
+    threadId: string,
+    blockId: string,
+    selectedId: string | null,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let label = "";
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "variants") return block;
+      found = true;
+      if (selectedId) {
+        label =
+          block.options.find((o) => o.id === selectedId)?.label ?? selectedId;
+      }
+      return { ...block, selectedId };
+    });
+
+    if (!found) {
+      throw new Error(`Variants block "${blockId}" not found`);
+    }
+
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `variants (${blockId})`,
+        summary: selectedId
+          ? `Selected variant: ${label}`
+          : "Cleared variant selection",
+      },
+      `variants (${blockId})`,
     );
 
     return this.save({
