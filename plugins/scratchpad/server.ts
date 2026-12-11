@@ -20,6 +20,7 @@ import {
   SCRATCHPAD_CHANNEL,
   ScratchpadBlockSchema,
   ScratchpadDocumentSchema,
+  ScratchpadPageSchema,
   ScratchpadPrefsPatchSchema,
   ScratchpadPrefsSchema,
   ScratchpadPrefsStore,
@@ -288,6 +289,23 @@ export const rpcContract = defineRpcContract({
     input: ScratchpadPrefsPatchSchema,
     output: ScratchpadPrefsSchema,
   },
+  getPersonalNotes: {
+    input: z.object({ threadId: z.string().min(1) }),
+    output: z.object({
+      html: z.string(),
+      updatedAt: z.string().nullable(),
+    }),
+  },
+  savePersonalNotes: {
+    input: z.object({
+      threadId: z.string().min(1),
+      html: z.string().max(200_000),
+    }),
+    output: z.object({
+      html: z.string(),
+      updatedAt: z.string().nullable(),
+    }),
+  },
   clearPendingEdits: {
     input: z.object({ threadId: z.string().min(1) }),
     output: ScratchpadDocumentSchema.nullable(),
@@ -336,6 +354,7 @@ export default function plugin(bb: BbPluginApi) {
 
   bb.events.on("thread.deleted", ({ thread }) => {
     store.delete(thread.id);
+    store.deletePersonalNotes(thread.id);
     try {
       fs.rmSync(safeThreadImagesDir(thread.id), {
         recursive: true,
@@ -348,7 +367,11 @@ export default function plugin(bb: BbPluginApi) {
 
   bb.agents.contributeInstructions(({ threadId }) => {
     if (!threadId) return null;
-    return store.getAmbientHint(threadId);
+    const prefs = prefsStore.get();
+    return store.getAmbientHint(threadId, {
+      proactive: prefs.proactiveAgent,
+      pageSplitThreshold: prefs.pageSplitThreshold,
+    });
   });
 
   bb.http.route("GET", "/note-image", (c) => {
@@ -674,6 +697,9 @@ export default function plugin(bb: BbPluginApi) {
     },
     getPrefs: () => prefsStore.get(),
     updatePrefs: (patch) => prefsStore.update(patch),
+    getPersonalNotes: ({ threadId }) => store.getPersonalNotes(threadId),
+    savePersonalNotes: ({ threadId, html }) =>
+      store.savePersonalNotes(threadId, html),
     clearPendingEdits: ({ threadId }) => {
       const doc = store.clearPendingEdits(threadId);
       if (doc) publishUpdate(threadId, doc.revision, "user");
@@ -697,6 +723,7 @@ export default function plugin(bb: BbPluginApi) {
       title: z.string().min(1).max(200).optional(),
       subtitle: z.string().max(400).optional(),
       layout: z.string().max(200_000).nullable().optional(),
+      pages: z.array(ScratchpadPageSchema).max(20).nullable().optional(),
       tasks: z.array(ScratchpadTaskSchema).max(500).optional(),
       blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
       clearAnnotations: z.boolean().optional(),
@@ -713,19 +740,20 @@ export default function plugin(bb: BbPluginApi) {
         title: args.title,
         subtitle: args.subtitle,
         layout: args.layout,
+        pages: args.pages,
         tasks: args.tasks,
         blocks: args.blocks,
         clearAnnotations: args.clearAnnotations,
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
-      return `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.layout ? ", custom HTML layout" : ""}).`;
+      return `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.pages && doc.pages.length > 0 ? `, ${doc.pages.length} sub-tabs` : ""}${doc.layout ? ", custom HTML layout" : ""}).`;
     },
   });
 
   bb.agents.registerTool({
     name: "scratchpad_upsert_block",
     description:
-      "Add or update a single block by id in this thread's Scratchpad without rewriting other blocks. Use stable block and item IDs so user annotations and checklist toggles survive updates.",
+      "Add or update a single block by id in this thread's Scratchpad without rewriting other blocks. Use stable block and item IDs so user annotations and checklist toggles survive updates. Optionally pass pageId/pageTitle to place the block on a sub-tab.",
     presentation: {
       label: {
         pending: "Updating scratchpad block",
@@ -738,6 +766,8 @@ export default function plugin(bb: BbPluginApi) {
       subtitle: z.string().max(400).optional(),
       position: z.enum(["start", "end"]).optional(),
       afterBlockId: z.string().min(1).optional(),
+      pageId: z.string().min(1).max(120).optional(),
+      pageTitle: z.string().min(1).max(80).optional(),
       open: z.boolean().default(true),
     }),
     async execute(args, ctx) {
@@ -753,6 +783,8 @@ export default function plugin(bb: BbPluginApi) {
         subtitle: args.subtitle,
         position: args.position,
         afterBlockId: args.afterBlockId,
+        pageId: args.pageId,
+        pageTitle: args.pageTitle,
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
       return `Upserted ${args.block.type} block "${args.block.id}" in "${doc.title}" (rev ${doc.revision}).`;

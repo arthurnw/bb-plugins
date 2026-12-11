@@ -11,10 +11,11 @@ Unlike chat messages, Scratchpad updates mutate in place without cluttering chat
 
 ## Tools
 
-- `scratchpad_set({ title?, subtitle?, layout?, blocks, clearAnnotations?, open? })` — create or replace the document.
+- `scratchpad_set({ title?, subtitle?, layout?, pages?, blocks, clearAnnotations?, open? })` — create or replace the document.
   - **Prefer passing `layout`**: an HTML/CSS layout string with `<block id="..." />` placeholders (add `framed` on `<block id="..." framed />` when you want card chrome). Use `<style>` for scoped CSS (grids, typography, spacing, BB theme vars like `var(--muted-foreground)`, `var(--border)`, `var(--primary)`) — styles are automatically scoped to the canvas and `<script>`/`on*`/external URLs are stripped. Any text in `layout` is highlight-to-annotate, and every `<block id="..." />` mounts the live, strongly-typed interactive block in place.
+  - **Sub-tabs (`pages`)**: once a canvas grows long (~5–6+ blocks / ~2–3 screens) or mixes distinct artifacts (e.g. a plan + a UI mockup), pass `pages: [{ id, title, layout?, blockIds }]` to organize blocks into sub-tabs.
   - Preserves existing user annotations on surviving block IDs unless `clearAnnotations: true`.
-- `scratchpad_upsert_block({ block, title?, subtitle?, position?, afterBlockId?, open? })` — add or update one block by `id` without touching `layout` or sibling blocks. Prefer this for incremental updates.
+- `scratchpad_upsert_block({ block, title?, subtitle?, position?, afterBlockId?, pageId?, pageTitle?, open? })` — add or update one block by `id` without touching `layout` or sibling blocks. Pass `pageId` (+ optional `pageTitle`) to place the block on a new or existing sub-tab. Prefer this for incremental updates.
 - `scratchpad_remove_block({ blockId })` — remove a block by `id`.
 - `scratchpad_read({ includeRawJson? })` — inspect current state, canonical tasks, user checklist toggles, decision weights/selection, HTML widget state, and user annotations.
 - `scratchpad_comment({ blockId?, anchor?, body })` — add an agent comment thread on a block or on `__canvas__`.
