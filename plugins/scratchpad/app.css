@@ -86,6 +86,26 @@
   font-size: 1.25em;
 }
 
+/* Clean hairline + soft glow for in-place editable prose (replaces dashed outline) */
+[data-scratchpad-root] .scratchpad-editable {
+  border-radius: 5px;
+  outline: none;
+  transition: box-shadow 140ms ease, background-color 140ms ease;
+  cursor: text;
+}
+
+[data-scratchpad-root] .scratchpad-editable:hover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent);
+  background: color-mix(in srgb, var(--primary) 3%, transparent);
+}
+
+[data-scratchpad-root] .scratchpad-editable:focus {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--primary) 13%, transparent);
+  background: color-mix(in srgb, var(--primary) 4%, transparent);
+}
+
 /* Brief highlight pulse when the agent updates a block live */
 @keyframes scratchpad-agent-pulse {
   0% {

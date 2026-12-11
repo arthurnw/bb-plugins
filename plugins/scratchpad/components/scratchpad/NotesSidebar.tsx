@@ -552,7 +552,7 @@ export function NotesSidebar({
                 )}
 
                 {/* Inline reply composer */}
-                <div className="border-t border-border/40 px-2.5 py-1.5">
+                <div className="border-t border-border/40 px-2 py-1">
                   {isReplying ? (
                     <div className="space-y-1.5">
                       <textarea
@@ -649,7 +649,7 @@ export function NotesSidebar({
                         setReplyDraft("");
                         setReplyImages([]);
                       }}
-                      className="text-[11px] text-muted-foreground hover:text-foreground"
+                      className="block w-full rounded px-1.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
                     >
                       {note.resolved ? "Reply to reopen…" : "Reply…"}
                     </button>

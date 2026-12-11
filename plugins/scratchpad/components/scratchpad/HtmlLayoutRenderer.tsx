@@ -377,7 +377,7 @@ export function HtmlLayoutRenderer({
         const pathCopy = [...nodePath];
         const existingClass =
           typeof props.className === "string" ? props.className : "";
-        props.className = `${existingClass} rounded-xs outline-1 outline-dashed outline-transparent hover:outline-primary/50 focus:outline-primary focus:bg-primary/5 px-0.5 -mx-0.5 transition-colors cursor-text`.trim();
+        props.className = `${existingClass} scratchpad-editable px-1 -mx-1`.trim();
         props.contentEditable = true;
         props.suppressContentEditableWarning = true;
         props.dangerouslySetInnerHTML = {

@@ -119,6 +119,56 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+function applyWysiwygFormat(
+  kind: "bold" | "italic" | "underline" | "strike" | "code" | "highlight" | "clear",
+) {
+  if (kind === "bold") {
+    document.execCommand("bold");
+    return;
+  }
+  if (kind === "italic") {
+    document.execCommand("italic");
+    return;
+  }
+  if (kind === "underline") {
+    document.execCommand("underline");
+    return;
+  }
+  if (kind === "strike") {
+    document.execCommand("strikeThrough");
+    return;
+  }
+  if (kind === "clear") {
+    document.execCommand("removeFormat");
+    return;
+  }
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+  const tag = kind === "code" ? "code" : "mark";
+  const range = sel.getRangeAt(0);
+  const existing = (
+    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+      ? (range.commonAncestorContainer as Element)
+      : range.commonAncestorContainer.parentElement
+  )?.closest(tag);
+  if (existing && existing.parentNode) {
+    const parent = existing.parentNode;
+    while (existing.firstChild) {
+      parent.insertBefore(existing.firstChild, existing);
+    }
+    parent.removeChild(existing);
+    return;
+  }
+  const wrapper = document.createElement(tag);
+  try {
+    range.surroundContents(wrapper);
+  } catch {
+    const frag = range.extractContents();
+    wrapper.appendChild(frag);
+    range.insertNode(wrapper);
+  }
+}
+
 interface ScratchpadViewProps {
   threadId: string;
 }
@@ -1398,18 +1448,44 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       </header>
       )}
 
-      {/* Edit mode banner pinned outside the scroll container so toggling Edit never shifts scroll */}
+      {/* Edit mode formatting rail pinned outside the scroll container so toggling Edit never shifts scroll */}
       {editMode && !presentMode && !isFullBleedHtml && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-primary/25 bg-primary/8 px-4 py-1.5 text-xs text-foreground">
-          <span>
-            <strong>Edit mode:</strong> click any text, checklist item, or table cell to edit in place.
-            {autoNotify ? " Auto-notify is on." : " Edits batch until you click Send."}
-          </span>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-card px-4 py-1.5 text-xs text-foreground">
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                { kind: "bold", label: "B", title: "Bold (⌘B)", cls: "font-bold" },
+                { kind: "italic", label: "I", title: "Italic (⌘I)", cls: "italic" },
+                { kind: "underline", label: "U", title: "Underline (⌘U)", cls: "underline" },
+                { kind: "strike", label: "S", title: "Strikethrough", cls: "line-through" },
+                { kind: "code", label: "</>", title: "Inline code", cls: "font-mono text-[10px]" },
+                { kind: "highlight", label: "Hi", title: "Highlight", cls: "bg-amber-400/30" },
+              ] as const
+            ).map((btn) => (
+              <button
+                key={btn.kind}
+                type="button"
+                title={btn.title}
+                onMouseDown={(e) => {
+                  // Prevent losing focus/selection in the contentEditable element
+                  e.preventDefault();
+                  applyWysiwygFormat(btn.kind);
+                }}
+                className={`flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[11px] text-foreground transition-colors hover:bg-muted ${btn.cls}`}
+              >
+                {btn.label}
+              </button>
+            ))}
+            <span className="mx-1.5 h-3.5 w-px bg-border" />
+            <span className="hidden text-[11px] text-muted-foreground sm:inline">
+              {autoNotify ? "Auto-notify on" : "Edits batch until Send"}
+            </span>
+          </div>
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            className="h-6 px-2 text-[11px]"
+            className="h-6 px-2.5 text-[11px]"
             onClick={toggleEditMode}
           >
             Done

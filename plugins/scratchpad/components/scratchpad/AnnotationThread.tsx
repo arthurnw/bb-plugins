@@ -406,7 +406,7 @@ export function AnnotationThread({
                         setReplyDraft("");
                         setReplyImages([]);
                       }}
-                      className="text-[11px] text-muted-foreground hover:text-foreground"
+                      className="block w-full rounded px-1.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
                     >
                       {note.resolved ? "Reply to reopen…" : "Reply…"}
                     </button>
