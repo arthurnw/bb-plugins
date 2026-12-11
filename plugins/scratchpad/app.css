@@ -28,6 +28,11 @@
   --text-lg: calc(1.125rem * var(--sp-font-scale, 1));
   --text-xl: calc(1.25rem * var(--sp-font-scale, 1));
   --text-2xl: calc(1.5rem * var(--sp-font-scale, 1));
+  /* Propagate chosen Code font & scale into @pierre/diffs Shadow DOM (CodeBlock & DiffBlock) */
+  --diffs-font-family: var(--sp-font-mono);
+  --diffs-header-font-family: var(--sp-font-body);
+  --diffs-font-size: calc(13px * var(--sp-font-scale, 1));
+  --diffs-line-height: calc(20px * var(--sp-font-scale, 1));
 }
 
 [data-scratchpad-root] .scratchpad-canvas {
