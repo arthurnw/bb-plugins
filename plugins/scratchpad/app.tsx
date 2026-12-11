@@ -3,6 +3,7 @@ import {
   definePluginApp,
   experimental_Diff as HostDiff,
   experimental_copyToClipboard as copyToClipboard,
+  experimental_saveFile as saveFile,
   experimental_showErrorToast as showErrorToast,
   experimental_useAppPanel as useAppPanel,
   experimental_useCodeTheme as useCodeTheme,
@@ -13,10 +14,13 @@ import {
   useRpc,
   useSdk,
 } from "@get-bb/plugin-sdk/app";
+import type { SelectedLineRange } from "@pierre/diffs";
+import { File as PierreFile } from "@pierre/diffs/react";
 import {
   SCRATCHPAD_CHANNEL,
   type ScratchpadUpdateSignal,
 } from "@arthurnw/scratchpad-core/schema";
+import { slugifyFilename } from "@arthurnw/scratchpad-core/export";
 import {
   ScratchpadAdapterProvider,
   ScratchpadView,
@@ -33,6 +37,47 @@ const SCRATCHPAD_TAB = {
   context: { kind: "thread" as const },
   availability: "fixed" as const,
 };
+
+function BbCode({
+  content,
+  path: filePath,
+  themeMode,
+  selectedRange,
+  onSelectLines,
+}: {
+  content: string;
+  path: string;
+  baseLine: number;
+  themeMode: "light" | "dark";
+  selectedRange?: { start: number; end: number } | null;
+  onSelectLines?: (range: { start: number; end: number } | null) => void;
+}) {
+  const codeTheme = useCodeTheme();
+  const fileObj = useMemo(
+    () => ({ name: filePath, contents: content }),
+    [filePath, content],
+  );
+  const options = useMemo(
+    () => ({
+      theme: (themeMode === "light" ? "github-light" : codeTheme.name) as never,
+      themeType: themeMode,
+      overflow: "scroll" as const,
+      disableFileHeader: true,
+      enableLineSelection: true,
+      onLineSelectionEnd: (range: SelectedLineRange | null) => {
+        onSelectLines?.(range ? { start: range.start, end: range.end } : null);
+      },
+    }),
+    [codeTheme.name, themeMode, onSelectLines],
+  );
+  return (
+    <PierreFile
+      file={fileObj}
+      selectedLines={selectedRange ?? null}
+      options={options}
+    />
+  );
+}
 
 function BbScratchpadHost({ threadId }: { threadId: string }) {
   const pluginId = experimental_usePluginId();
@@ -209,8 +254,18 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
       renderers: {
         Markdown,
         Diff: HostDiff,
+        Code: BbCode,
         Icon,
         codeTheme: { mode: codeTheme.mode, name: codeTheme.name },
+      },
+      onExportHtml: async (id, title) => {
+        const params = new URLSearchParams({ threadId: id });
+        const url = `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/export?${params.toString()}`;
+        const fileName = slugifyFilename(title);
+        const res = await saveFile({ fileName, url });
+        if (res === "started") {
+          toast.success(`Exported ${fileName}`);
+        }
       },
       onInsertToChat: (text) => {
         composer.insert(text, { at: "end", block: true });

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import {
   PluginCliError,
   cliCommand,
@@ -27,6 +28,9 @@ import {
   TableCellSchema,
   TaskPrioritySchema,
   ToneSchema,
+  buildPortableSnapshot,
+  renderExportHtml,
+  slugifyFilename,
   summarizeDocumentForAgent,
   type ScratchpadDocument,
   type ScratchpadUpdateSignal,
@@ -405,6 +409,76 @@ export default function plugin(bb: BbPluginApi) {
         404,
       );
     }
+  });
+
+  // Self-contained interactive HTML export endpoint
+  bb.http.route("GET", "/export", async (c) => {
+    const threadId = c.req.query("threadId");
+    if (!threadId) return c.text("Missing threadId", 400);
+    const doc = store.get(threadId);
+    if (!doc) return c.text("Scratchpad not found", 404);
+    const includeAnnotations = c.req.query("notes") !== "false";
+
+    let templatePath: string;
+    try {
+      const req = createRequire(import.meta.url);
+      templatePath = req.resolve("@arthurnw/scratchpad-core/export-template.html");
+    } catch {
+      return c.text("Export template not found", 500);
+    }
+    if (!fs.existsSync(templatePath)) {
+      return c.text("Export template not built", 500);
+    }
+
+    const snapshot = await buildPortableSnapshot(doc, prefsStore.get(), {
+      includeAnnotations,
+      readSnippet: async (filePath, from, to) => {
+        try {
+          const res = await readThreadTextSnippet(bb, threadId, filePath, from, to);
+          return res.content;
+        } catch {
+          return null;
+        }
+      },
+      readImageDataUrl: async (src) => {
+        try {
+          const { bytes, mimeType } = await readThreadImage(bb, threadId, src);
+          return `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
+        } catch {
+          return null;
+        }
+      },
+      readNoteImageDataUrl: async (relPath) => {
+        try {
+          const base = path.resolve(filesDir, "note-images");
+          const target = path.resolve(filesDir, relPath);
+          if (target !== base && !target.startsWith(base + path.sep)) return null;
+          if (!fs.existsSync(target)) return null;
+          const ext = path.extname(target).toLowerCase();
+          const mime =
+            ext === ".jpg" || ext === ".jpeg"
+              ? "image/jpeg"
+              : ext === ".webp"
+                ? "image/webp"
+                : ext === ".gif"
+                  ? "image/gif"
+                  : "image/png";
+          return `data:${mime};base64,${fs.readFileSync(target).toString("base64")}`;
+        } catch {
+          return null;
+        }
+      },
+    });
+
+    const html = renderExportHtml(fs.readFileSync(templatePath, "utf8"), snapshot);
+    const fileName = slugifyFilename(doc.title);
+    return new Response(html, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${fileName}"`,
+      },
+    });
   });
 
   bb.rpc.register(rpcContract, {
