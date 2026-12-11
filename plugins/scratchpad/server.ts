@@ -23,7 +23,10 @@ import {
   ScratchpadPrefsSchema,
   ScratchpadPrefsStore,
   ScratchpadStore,
+  ScratchpadTaskSchema,
   TableCellSchema,
+  TaskPrioritySchema,
+  ToneSchema,
   summarizeDocumentForAgent,
   type ScratchpadDocument,
   type ScratchpadUpdateSignal,
@@ -224,6 +227,52 @@ export const rpcContract = defineRpcContract({
     input: z.object({
       threadId: z.string().min(1),
       revision: z.number().int().min(1),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  addTask: {
+    input: z.object({
+      threadId: z.string().min(1),
+      id: z.string().min(1).max(120).optional(),
+      title: z.string().min(1).max(400),
+      detail: z.string().max(2000).optional(),
+      status: ChecklistStatusSchema.optional(),
+      column: z.string().max(80).optional(),
+      tag: z.string().max(40).optional(),
+      tone: ToneSchema.optional(),
+      dueAt: z.string().max(80).optional(),
+      files: z.array(z.string().max(400)).max(20).optional(),
+      priority: TaskPrioritySchema.optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  updateTask: {
+    input: z.object({
+      threadId: z.string().min(1),
+      taskId: z.string().min(1),
+      title: z.string().min(1).max(400).optional(),
+      detail: z.string().max(2000).nullable().optional(),
+      status: ChecklistStatusSchema.optional(),
+      column: z.string().max(80).nullable().optional(),
+      tag: z.string().max(40).nullable().optional(),
+      tone: ToneSchema.nullable().optional(),
+      dueAt: z.string().max(80).nullable().optional(),
+      files: z.array(z.string().max(400)).max(20).optional(),
+      priority: TaskPrioritySchema.nullable().optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  removeTask: {
+    input: z.object({
+      threadId: z.string().min(1),
+      taskId: z.string().min(1),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  reorderTasks: {
+    input: z.object({
+      threadId: z.string().min(1),
+      taskIds: z.array(z.string().min(1)).max(500),
     }),
     output: ScratchpadDocumentSchema,
   },
@@ -506,6 +555,26 @@ export default function plugin(bb: BbPluginApi) {
       publishUpdate(threadId, doc.revision, "user");
       return doc;
     },
+    addTask: ({ threadId, ...rest }) => {
+      const { doc } = store.addTask(threadId, rest, false);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    updateTask: ({ threadId, taskId, ...patch }) => {
+      const doc = store.updateTask(threadId, taskId, patch, false);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    removeTask: ({ threadId, taskId }) => {
+      const doc = store.removeTask(threadId, taskId, false);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    reorderTasks: ({ threadId, taskIds }) => {
+      const doc = store.reorderTasks(threadId, taskIds, false);
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
     getPrefs: () => prefsStore.get(),
     updatePrefs: (patch) => prefsStore.update(patch),
     clearPendingEdits: ({ threadId }) => {
@@ -531,6 +600,7 @@ export default function plugin(bb: BbPluginApi) {
       title: z.string().min(1).max(200).optional(),
       subtitle: z.string().max(400).optional(),
       layout: z.string().max(200_000).nullable().optional(),
+      tasks: z.array(ScratchpadTaskSchema).max(500).optional(),
       blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
       clearAnnotations: z.boolean().optional(),
       open: z.boolean().default(true),
@@ -546,6 +616,7 @@ export default function plugin(bb: BbPluginApi) {
         title: args.title,
         subtitle: args.subtitle,
         layout: args.layout,
+        tasks: args.tasks,
         blocks: args.blocks,
         clearAnnotations: args.clearAnnotations,
       });
@@ -731,6 +802,142 @@ export default function plugin(bb: BbPluginApi) {
     },
   });
 
+  // Granular first-class canonical task tools
+  bb.agents.registerTool({
+    name: "scratchpad_task_list",
+    description:
+      "List canonical tasks in this thread's Scratchpad (optionally filtered by status, tag, priority, or search) without loading surrounding prose.",
+    presentation: {
+      label: {
+        pending: "Listing scratchpad tasks",
+        completed: "Listed scratchpad tasks",
+      },
+    },
+    parameters: z.object({
+      status: z.array(ChecklistStatusSchema).optional(),
+      tag: z.string().max(40).optional(),
+      priority: TaskPrioritySchema.optional(),
+      search: z.string().max(200).optional(),
+    }),
+    async execute(args, ctx) {
+      if (!ctx.threadId) {
+        return {
+          content: [{ type: "text", text: "No active threadId for scratchpad" }],
+          isError: true,
+        };
+      }
+      const tasks = store.listTasks(ctx.threadId, args);
+      if (tasks.length === 0) return "No matching tasks.";
+      return tasks
+        .map((t) => {
+          const meta = [
+            t.priority ? `p:${t.priority}` : null,
+            t.tag ? `#${t.tag}` : null,
+            t.dueAt ? `due:${t.dueAt}` : null,
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return `- [${t.status}] (${t.id}) ${t.title}${meta ? ` [${meta}]` : ""}${t.detail ? ` — ${t.detail}` : ""}`;
+        })
+        .join("\n");
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "scratchpad_task_add",
+    description:
+      "Add a single canonical task to this thread's Scratchpad. Automatically appears in every checklist, board, or timeline block with source: 'tasks'.",
+    presentation: {
+      label: {
+        pending: "Adding scratchpad task",
+        completed: "Added scratchpad task",
+      },
+    },
+    parameters: z.object({
+      id: z.string().min(1).max(120).optional(),
+      title: z.string().min(1).max(400),
+      detail: z.string().max(2000).optional(),
+      status: ChecklistStatusSchema.optional(),
+      column: z.string().max(80).optional(),
+      tag: z.string().max(40).optional(),
+      tone: ToneSchema.optional(),
+      dueAt: z.string().max(80).optional(),
+      files: z.array(z.string().max(400)).max(20).optional(),
+      priority: TaskPrioritySchema.optional(),
+    }),
+    async execute(args, ctx) {
+      if (!ctx.threadId) {
+        return {
+          content: [{ type: "text", text: "No active threadId for scratchpad" }],
+          isError: true,
+        };
+      }
+      const { doc, task } = store.addTask(ctx.threadId, args, true);
+      publishUpdate(ctx.threadId, doc.revision, "agent", false);
+      return `Added task (${task.id}) [${task.status}] "${task.title}".`;
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "scratchpad_task_update",
+    description:
+      "Atomically update one canonical task's status, title, detail, tag, column, dueAt, or priority without rewriting any block.",
+    presentation: {
+      label: {
+        pending: "Updating scratchpad task",
+        completed: "Updated scratchpad task",
+      },
+    },
+    parameters: z.object({
+      taskId: z.string().min(1),
+      title: z.string().min(1).max(400).optional(),
+      detail: z.string().max(2000).nullable().optional(),
+      status: ChecklistStatusSchema.optional(),
+      column: z.string().max(80).nullable().optional(),
+      tag: z.string().max(40).nullable().optional(),
+      tone: ToneSchema.nullable().optional(),
+      dueAt: z.string().max(80).nullable().optional(),
+      files: z.array(z.string().max(400)).max(20).optional(),
+      priority: TaskPrioritySchema.nullable().optional(),
+    }),
+    async execute(args, ctx) {
+      if (!ctx.threadId) {
+        return {
+          content: [{ type: "text", text: "No active threadId for scratchpad" }],
+          isError: true,
+        };
+      }
+      const doc = store.updateTask(ctx.threadId, args.taskId, args, true);
+      publishUpdate(ctx.threadId, doc.revision, "agent", false);
+      return `Updated task (${args.taskId}) (rev ${doc.revision}).`;
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "scratchpad_task_remove",
+    description: "Remove a canonical task by id.",
+    presentation: {
+      label: {
+        pending: "Removing scratchpad task",
+        completed: "Removed scratchpad task",
+      },
+    },
+    parameters: z.object({
+      taskId: z.string().min(1),
+    }),
+    async execute(args, ctx) {
+      if (!ctx.threadId) {
+        return {
+          content: [{ type: "text", text: "No active threadId for scratchpad" }],
+          isError: true,
+        };
+      }
+      const doc = store.removeTask(ctx.threadId, args.taskId, true);
+      publishUpdate(ctx.threadId, doc.revision, "agent", false);
+      return `Removed task (${args.taskId}).`;
+    },
+  });
+
   bb.cli.register(
     defineCli({
       name: "scratchpad",
@@ -837,6 +1044,7 @@ export default function plugin(bb: BbPluginApi) {
                 title: z.string().min(1).max(200).optional(),
                 subtitle: z.string().max(400).optional(),
                 layout: z.string().max(200_000).nullable().optional(),
+                tasks: z.array(ScratchpadTaskSchema).max(500).optional(),
                 blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
                 clearAnnotations: z.boolean().optional(),
                 open: z.boolean().default(true),
@@ -846,6 +1054,7 @@ export default function plugin(bb: BbPluginApi) {
               title: payload.title,
               subtitle: payload.subtitle,
               layout: payload.layout,
+              tasks: payload.tasks,
               blocks: payload.blocks,
               clearAnnotations: payload.clearAnnotations,
             });

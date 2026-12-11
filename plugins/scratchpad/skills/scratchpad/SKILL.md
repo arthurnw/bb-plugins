@@ -16,8 +16,14 @@ Unlike chat messages, Scratchpad updates mutate in place without cluttering chat
   - Preserves existing user annotations on surviving block IDs unless `clearAnnotations: true`.
 - `scratchpad_upsert_block({ block, title?, subtitle?, position?, afterBlockId?, open? })` — add or update one block by `id` without touching `layout` or sibling blocks. Prefer this for incremental updates.
 - `scratchpad_remove_block({ blockId })` — remove a block by `id`.
-- `scratchpad_read({ includeRawJson? })` — inspect current state, user checklist toggles, decision weights/selection, HTML widget state, and user annotations.
-- `scratchpad_resolve_annotation({ annotationIds, resolved?, reply? })` — mark user annotations resolved once addressed.
+- `scratchpad_read({ includeRawJson? })` — inspect current state, canonical tasks, user checklist toggles, decision weights/selection, HTML widget state, and user annotations.
+- `scratchpad_comment({ blockId?, anchor?, body })` — add an agent comment thread on a block or on `__canvas__`.
+- `scratchpad_resolve_annotation({ annotationIds, resolved?, reply? })` — mark user annotations resolved once addressed (nesting `reply` inside the comment thread).
+- **Canonical Tasks** (shared across `checklist`, `board`, and `timeline` blocks when `source: "tasks"` is set):
+  - `scratchpad_task_list({ status?, tag?, priority?, search? })` — query tasks without loading prose.
+  - `scratchpad_task_add({ id?, title, detail?, status?, column?, tag?, tone?, dueAt?, files?, priority? })` — add one task atomically.
+  - `scratchpad_task_update({ taskId, title?, detail?, status?, column?, tag?, tone?, dueAt?, files?, priority? })` — update one task atomically without rewriting any block.
+  - `scratchpad_task_remove({ taskId })` — delete one task.
 
 ## Rules
 

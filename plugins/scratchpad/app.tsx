@@ -150,6 +150,38 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
         listRevisions: (id) => rpc.call("listRevisions", { threadId: id }),
         restoreRevision: (id, revision) =>
           rpc.call("restoreRevision", { threadId: id, revision }),
+        addTask: (id, input) =>
+          rpc.call("addTask", {
+            threadId: id,
+            title: input.title,
+            ...(input.id !== undefined ? { id: input.id } : {}),
+            ...(input.detail !== undefined ? { detail: input.detail } : {}),
+            ...(input.status !== undefined ? { status: input.status } : {}),
+            ...(input.column !== undefined ? { column: input.column } : {}),
+            ...(input.tag !== undefined ? { tag: input.tag } : {}),
+            ...(input.tone !== undefined ? { tone: input.tone } : {}),
+            ...(input.dueAt !== undefined ? { dueAt: input.dueAt } : {}),
+            ...(input.files !== undefined ? { files: input.files } : {}),
+            ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          }),
+        updateTask: (id, taskId, patch) =>
+          rpc.call("updateTask", {
+            threadId: id,
+            taskId,
+            ...(patch.title !== undefined ? { title: patch.title } : {}),
+            ...(patch.detail !== undefined ? { detail: patch.detail } : {}),
+            ...(patch.status !== undefined ? { status: patch.status } : {}),
+            ...(patch.column !== undefined ? { column: patch.column } : {}),
+            ...(patch.tag !== undefined ? { tag: patch.tag } : {}),
+            ...(patch.tone !== undefined ? { tone: patch.tone } : {}),
+            ...(patch.dueAt !== undefined ? { dueAt: patch.dueAt } : {}),
+            ...(patch.files !== undefined ? { files: patch.files } : {}),
+            ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+          }),
+        removeTask: (id, taskId) =>
+          rpc.call("removeTask", { threadId: id, taskId }),
+        reorderTasks: (id, taskIds) =>
+          rpc.call("reorderTasks", { threadId: id, taskIds }),
         getPrefs: () => rpc.call("getPrefs", null),
         updatePrefs: (patch) => rpc.call("updatePrefs", patch),
         subscribe: (_id, onSignal) => {
