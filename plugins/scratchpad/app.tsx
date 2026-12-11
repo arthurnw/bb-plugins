@@ -26,6 +26,7 @@ import {
   ScratchpadView,
   type ScratchpadAdapter,
 } from "@arthurnw/scratchpad-ui";
+import { HandDrawnMermaid } from "@arthurnw/scratchpad-ui/mermaid";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
@@ -255,14 +256,26 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
         Markdown,
         Diff: HostDiff,
         Code: BbCode,
+        Diagram: HandDrawnMermaid,
         Icon,
         codeTheme: { mode: codeTheme.mode, name: codeTheme.name },
       },
-      onExportHtml: async (id, title) => {
-        const params = new URLSearchParams({ threadId: id });
-        const url = `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/export?${params.toString()}`;
+      onExportHtml: async (id, title, renderedDiagrams) => {
+        const url = `/api/v1/plugins/${encodeURIComponent(pluginId)}/http/export`;
         const fileName = slugifyFilename(title);
-        const res = await saveFile({ fileName, url });
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            threadId: id,
+            renderedDiagrams: renderedDiagrams ?? {},
+          }),
+        });
+        if (!resp.ok) {
+          throw new Error((await resp.text()) || `HTTP ${resp.status}`);
+        }
+        const blob = await resp.blob();
+        const res = await saveFile({ fileName, blob });
         if (res === "started") {
           toast.success(`Exported ${fileName}`);
         }

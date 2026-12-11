@@ -411,27 +411,29 @@ export default function plugin(bb: BbPluginApi) {
     }
   });
 
-  // Self-contained interactive HTML export endpoint
-  bb.http.route("GET", "/export", async (c) => {
-    const threadId = c.req.query("threadId");
-    if (!threadId) return c.text("Missing threadId", 400);
+  // Self-contained interactive HTML export endpoint (GET for direct link, POST with pre-rendered diagram SVGs)
+  async function handleBbExport(
+    threadId: string,
+    includeAnnotations: boolean,
+    renderedDiagrams?: Record<string, string>,
+  ): Promise<Response> {
     const doc = store.get(threadId);
-    if (!doc) return c.text("Scratchpad not found", 404);
-    const includeAnnotations = c.req.query("notes") !== "false";
+    if (!doc) return new Response("Scratchpad not found", { status: 404 });
 
     let templatePath: string;
     try {
       const req = createRequire(import.meta.url);
       templatePath = req.resolve("@arthurnw/scratchpad-core/export-template.html");
     } catch {
-      return c.text("Export template not found", 500);
+      return new Response("Export template not found", { status: 500 });
     }
     if (!fs.existsSync(templatePath)) {
-      return c.text("Export template not built", 500);
+      return new Response("Export template not built", { status: 500 });
     }
 
     const snapshot = await buildPortableSnapshot(doc, prefsStore.get(), {
       includeAnnotations,
+      renderedDiagrams,
       readSnippet: async (filePath, from, to) => {
         try {
           const res = await readThreadTextSnippet(bb, threadId, filePath, from, to);
@@ -479,6 +481,27 @@ export default function plugin(bb: BbPluginApi) {
         "Content-Disposition": `attachment; filename="${fileName}"`,
       },
     });
+  }
+
+  bb.http.route("GET", "/export", async (c) => {
+    const threadId = c.req.query("threadId");
+    if (!threadId) return c.text("Missing threadId", 400);
+    return handleBbExport(threadId, c.req.query("notes") !== "false");
+  });
+
+  bb.http.route("POST", "/export", async (c) => {
+    const body = z
+      .object({
+        threadId: z.string().min(1),
+        includeAnnotations: z.boolean().optional(),
+        renderedDiagrams: z.record(z.string(), z.string()).optional(),
+      })
+      .parse(await c.req.json());
+    return handleBbExport(
+      body.threadId,
+      body.includeAnnotations ?? true,
+      body.renderedDiagrams,
+    );
   });
 
   bb.rpc.register(rpcContract, {
