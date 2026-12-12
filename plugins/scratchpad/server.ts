@@ -30,6 +30,7 @@ import {
   TaskPrioritySchema,
   ToneSchema,
   buildPortableSnapshot,
+  formatCompactOutline,
   readNoteImageFile,
   renderExportHtml,
   saveNoteImageDataUrl,
@@ -765,14 +766,14 @@ export default function plugin(bb: BbPluginApi) {
         clearAnnotations: args.clearAnnotations,
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
-      return `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.pages && doc.pages.length > 0 ? `, ${doc.pages.length} sub-tabs` : ""}${doc.layout ? ", custom HTML layout" : ""}).`;
+      return `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.pages && doc.pages.length > 0 ? `, ${doc.pages.length} sub-tabs` : ""}${doc.layout ? ", custom HTML layout" : ""}).\n${formatCompactOutline(doc)}`;
     },
   });
 
   bb.agents.registerTool({
     name: "scratchpad_upsert_block",
     description:
-      "Add or update a single block by id in this thread's Scratchpad without rewriting other blocks. Use stable block and item IDs so user annotations and checklist toggles survive updates. Optionally pass pageId/pageTitle to place the block on a sub-tab.",
+      "Add or update a single block by id in this thread's Scratchpad without rewriting other blocks. Use stable block and item IDs so user annotations and checklist toggles survive updates. Optionally pass pageId/pageTitle to place the block on a sub-tab, or set collapsed: true on settled deep-dives.",
     presentation: {
       label: {
         pending: "Updating scratchpad block",
@@ -806,7 +807,7 @@ export default function plugin(bb: BbPluginApi) {
         pageTitle: args.pageTitle,
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
-      return `Upserted ${args.block.type} block "${args.block.id}" in "${doc.title}" (rev ${doc.revision}).`;
+      return `Upserted ${args.block.type} block "${args.block.id}" in "${doc.title}" (rev ${doc.revision}).\n${formatCompactOutline(doc)}`;
     },
   });
 
@@ -832,7 +833,7 @@ export default function plugin(bb: BbPluginApi) {
       const doc = store.removeBlock(ctx.threadId, args.blockId);
       if (!doc) return "Scratchpad is empty.";
       publishUpdate(ctx.threadId, doc.revision, "agent", false);
-      return `Removed block "${args.blockId}" (rev ${doc.revision}, ${doc.blocks.length} remaining).`;
+      return `Removed block "${args.blockId}" (rev ${doc.revision}, ${doc.blocks.length} remaining).\n${formatCompactOutline(doc)}`;
     },
   });
 
