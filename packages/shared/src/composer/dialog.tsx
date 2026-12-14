@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { experimental_NewThreadComposer as NewThreadComposer, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { isBackgroundSubmit, isFocusComposer } from "./keys.ts";
 import { HOST_MODEL_PICKER, useFooterSlot, useModelSlot } from "./model-slot.ts";
+import { useBrowserDimmingModal } from "./browser-dimming-modal.ts";
 
 type ComposerProps = ComponentProps<typeof NewThreadComposer>;
 export type ComposerRequest = Parameters<NonNullable<ComposerProps["onSubmit"]>>[0];
@@ -73,6 +74,7 @@ export function ComposerDialog({
   composerProps, modelTrigger, hideEnvironment = false, footer, chip, submit, onStarted, startedMessage = "Thread started", children,
 }: ComposerDialogProps) {
   const navigate = useBbNavigate();
+  useBrowserDimmingModal(visible);
   const [composerRoot, setComposerRoot] = useState<HTMLDivElement | null>(null);
   const [localFocus, setLocalFocus] = useState(0);
   const modelSlot = useModelSlot(composerRoot, (modelTrigger ?? chip ?? null) !== null);
