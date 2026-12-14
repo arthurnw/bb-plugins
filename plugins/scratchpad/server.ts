@@ -1080,6 +1080,40 @@ export default function plugin(bb: BbPluginApi) {
   });
 
   bb.agents.registerTool({
+    name: "scratchpad_checklist_status",
+    description:
+      "Set the status (todo, in_progress, done, or blocked) of a single item in a checklist block without rewriting the block.",
+    presentation: {
+      label: {
+        pending: "Updating checklist item",
+        completed: "Updated checklist item",
+      },
+    },
+    parameters: z.object({
+      blockId: z.string().min(1),
+      itemId: z.string().min(1),
+      status: ChecklistStatusSchema,
+    }),
+    async execute(args, ctx) {
+      if (!ctx.threadId) {
+        return {
+          content: [{ type: "text", text: "No active threadId for scratchpad" }],
+          isError: true,
+        };
+      }
+      const doc = store.toggleChecklistItem(
+        ctx.threadId,
+        args.blockId,
+        args.itemId,
+        args.status,
+        true,
+      );
+      publishUpdate(ctx.threadId, doc.revision, "agent", false);
+      return `Updated checklist item "${args.blockId}/${args.itemId}" to [${args.status}] (rev ${doc.revision}).`;
+    },
+  });
+
+  bb.agents.registerTool({
     name: "scratchpad_task_update",
     description:
       "Atomically update one canonical task's status, title, detail, tag, column, dueAt, or priority without rewriting any block.",
