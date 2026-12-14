@@ -240,6 +240,12 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
           }),
         removeBlock: (id, blockId) =>
           rpc.call("removeBlock", { threadId: id, blockId }),
+        reorderBlocks: (id, blockIds, pageId) =>
+          rpc.call("reorderBlocks", {
+            threadId: id,
+            blockIds,
+            ...(pageId !== undefined ? { pageId } : {}),
+          }),
         toggleChecklistItem: (id, blockId, itemId, status) =>
           rpc.call("toggleChecklistItem", { threadId: id, blockId, itemId, status }),
         editChecklist: (id, blockId, action) =>

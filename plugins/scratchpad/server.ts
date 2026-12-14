@@ -63,6 +63,14 @@ export const rpcContract = defineRpcContract({
     }),
     output: ScratchpadDocumentSchema.nullable(),
   },
+  reorderBlocks: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockIds: z.array(z.string().min(1)).max(100),
+      pageId: z.string().min(1).max(120).optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
   toggleChecklistItem: {
     input: z.object({
       threadId: z.string().min(1),
@@ -568,6 +576,11 @@ export default function plugin(bb: BbPluginApi) {
     removeBlock: ({ threadId, blockId }) => {
       const doc = store.removeBlock(threadId, blockId, false);
       if (doc) publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    reorderBlocks: ({ threadId, blockIds, pageId }) => {
+      const doc = store.reorderBlocks(threadId, blockIds, pageId, false);
+      publishUpdate(threadId, doc.revision, "user");
       return doc;
     },
     toggleChecklistItem: ({ threadId, blockId, itemId, status }) => {
