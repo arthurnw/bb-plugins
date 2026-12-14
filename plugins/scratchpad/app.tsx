@@ -59,6 +59,71 @@ function PencilIcon({ className }: { className?: string }) {
   );
 }
 
+function FileTextIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="M10 9H8" />
+      <path d="M16 13H8" />
+      <path d="M16 17H8" />
+    </svg>
+  );
+}
+
+function ListTodoIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <rect x="3" y="5" width="6" height="6" rx="1" />
+      <path d="m3 17 2 2 4-4" />
+      <path d="M13 6h8" />
+      <path d="M13 12h8" />
+      <path d="M13 18h8" />
+    </svg>
+  );
+}
+
+function TableIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M12 3v18" />
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M3 9h18" />
+      <path d="M3 15h18" />
+    </svg>
+  );
+}
+
 function BbIcon({
   name,
   fallback,
@@ -70,6 +135,15 @@ function BbIcon({
 }) {
   if (name === "Pencil") {
     return <PencilIcon className={className} />;
+  }
+  if (name === "FileText") {
+    return <FileTextIcon className={className} />;
+  }
+  if (name === "ListTodo" || name === "CheckSquare") {
+    return <ListTodoIcon className={className} />;
+  }
+  if (name === "Table" || name === "Grid3x3") {
+    return <TableIcon className={className} />;
   }
   return <HostIcon name={name} fallback={fallback} className={className} />;
 }
@@ -149,6 +223,23 @@ function BbScratchpadHost({ threadId }: { threadId: string }) {
     return {
       transport: {
         get: (id) => rpc.call("get", { threadId: id }),
+        upsertBlock: (id, input) =>
+          rpc.call("upsertBlock", {
+            threadId: id,
+            block: input.block,
+            ...(input.pageId !== undefined ? { pageId: input.pageId } : {}),
+            ...(input.pageTitle !== undefined
+              ? { pageTitle: input.pageTitle }
+              : {}),
+            ...(input.afterBlockId !== undefined
+              ? { afterBlockId: input.afterBlockId }
+              : {}),
+            ...(input.position !== undefined
+              ? { position: input.position }
+              : {}),
+          }),
+        removeBlock: (id, blockId) =>
+          rpc.call("removeBlock", { threadId: id, blockId }),
         toggleChecklistItem: (id, blockId, itemId, status) =>
           rpc.call("toggleChecklistItem", { threadId: id, blockId, itemId, status }),
         editChecklist: (id, blockId, action) =>

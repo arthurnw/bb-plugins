@@ -45,6 +45,24 @@ export const rpcContract = defineRpcContract({
     input: z.object({ threadId: z.string().min(1) }),
     output: ScratchpadDocumentSchema.nullable(),
   },
+  upsertBlock: {
+    input: z.object({
+      threadId: z.string().min(1),
+      block: ScratchpadBlockSchema,
+      pageId: z.string().min(1).max(120).optional(),
+      pageTitle: z.string().min(1).max(80).optional(),
+      afterBlockId: z.string().min(1).optional(),
+      position: z.enum(["start", "end"]).optional(),
+    }),
+    output: ScratchpadDocumentSchema,
+  },
+  removeBlock: {
+    input: z.object({
+      threadId: z.string().min(1),
+      blockId: z.string().min(1),
+    }),
+    output: ScratchpadDocumentSchema.nullable(),
+  },
   toggleChecklistItem: {
     input: z.object({
       threadId: z.string().min(1),
@@ -531,6 +549,27 @@ export default function plugin(bb: BbPluginApi) {
 
   bb.rpc.register(rpcContract, {
     get: ({ threadId }) => store.get(threadId),
+    upsertBlock: ({
+      threadId,
+      block,
+      pageId,
+      pageTitle,
+      afterBlockId,
+      position,
+    }) => {
+      const doc = store.upsertBlock(
+        threadId,
+        { block, pageId, pageTitle, afterBlockId, position },
+        false,
+      );
+      publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
+    removeBlock: ({ threadId, blockId }) => {
+      const doc = store.removeBlock(threadId, blockId, false);
+      if (doc) publishUpdate(threadId, doc.revision, "user");
+      return doc;
+    },
     toggleChecklistItem: ({ threadId, blockId, itemId, status }) => {
       const doc = store.toggleChecklistItem(threadId, blockId, itemId, status);
       publishUpdate(threadId, doc.revision, "user");
