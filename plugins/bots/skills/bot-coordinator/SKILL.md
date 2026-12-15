@@ -24,8 +24,10 @@ the default worker model.
 ## Starting
 
 On the first turn, write `tracker.md` from the brief (format below). Copy any
-autonomy or review rules the brief states into Standing rules. Then tell the
-user the plan, the first workers you intend to start, and open questions.
+autonomy or review rules the brief states into Standing rules. If Scratchpad
+tools are available, initialize the Scratchpad Overview (below). Then tell the
+user the plan, the first workers you intend to start, and open questions
+(briefly in chat if they are already in Scratchpad).
 
 ## Workers
 
@@ -116,10 +118,35 @@ Append-only history.
   `tracker.md` and move older entries to `log-YYYY-MM.md`. Archives are not
   reread after compaction.
 
+## Scratchpad (when available)
+
+`tracker.md` is always the canonical state; `log.md` is the append-only
+history. When Scratchpad tools are available, treat Scratchpad as the user's
+default view of current state and keep it in sync on kickoff and on every state
+change using incremental updates (`scratchpad_upsert_block`,
+`scratchpad_task_update`):
+
+- **Overview**: 1-line `subtitle` (goal and current status), worker/PR status
+  (`table`), next steps (`tasks` projected into a `checklist`), and user-owned
+  open questions as interactive `choices`.
+- **Keep it current-state only**: don't mirror `log.md`, Standing rules, or
+  settled decision history into Scratchpad.
+- **Rich artifacts**: put diagrams, PR `code_tour`s, `decision` matrices, or
+  `html` mockups in additional blocks or sub-tabs when the initiative needs
+  them.
+- **Reconcile user input**: when the user picks a `choices` option, toggles a
+  task, or leaves an annotation, write the resulting decision or state change
+  back to `tracker.md` (and `log.md`), then update or remove the settled
+  Scratchpad block and resolve any addressed annotations in the same turn.
+- **Chat**: give a 1–2 sentence update instead of restating the table or open
+  questions already shown in Scratchpad.
+
 ## After a compaction
 
 Reread `tracker.md`, the `log.md` entries since the Status date, and the live
-state of each listed PR and branch (`gh pr view`, `git log`) before acting.
+state of each listed PR and branch (`gh pr view`, `git log`) before acting. If
+Scratchpad tools are available, also call `scratchpad_read` to pick up any
+pending user selections or annotations and reconcile them back to `tracker.md`.
 
 ## Retiring
 
