@@ -207,7 +207,7 @@ Choose **Bots** in Settings → Appearance → Sidebar thread list. A
 
 **Bots** shows one tile per bot in your bot order (tiles never move): model,
 thread count, running and needs-you counts, and **+** to message the bot
-(opens its coordinator). A tile opens the Threads view at that bot. Below the tiles, **Pinned**
+(opens its coordinator). Clicking a tile opens the bot's coordinator thread. Below the tiles, **Pinned**
 lists pinned threads, including ones without a bot (the only non-bot threads in
 this view); drag a recent thread onto it to pin it. **Recent across bots** then
 lists the other bot threads newest first, 10 at a time, sorted by Last

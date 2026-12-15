@@ -8,9 +8,9 @@ import {
   experimental_ThreadStatusGlyph as ThreadStatusGlyph,
   experimental_useProviders as useProviders,
   experimental_useSidebarThreadSplit as useSidebarThreadSplit,
-  ThreadTitle, useBbNavigate, useRpc, type PluginSidebarThread, type PluginThreadActionTarget,
+  ThreadTitle, type PluginSidebarThread, type PluginThreadActionTarget,
 } from "@get-bb/plugin-sdk/app";
-import { useEffect, useMemo, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useMemo, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { Bot } from "@arthurnw/bb-shared/bots";
 import { modelSpec } from "@arthurnw/bb-shared/selection";
 import { BotAvatar, useBotStates } from "./bot-avatars";
@@ -41,7 +41,7 @@ export interface SummaryProps {
   showRowMetadata: boolean;
   actionTarget: (thread: PluginSidebarThread) => PluginThreadActionTarget;
   onOpen: (thread: PluginSidebarThread) => void;
-  onShowBot: (botId: string) => void;
+  onOpenThread: (threadId: string) => void;
   /** Starts a pointer drag of a feed row; tiles are `bot:<id>` drop targets. */
   startDrag: (thread: PluginSidebarThread) => (event: ReactPointerEvent) => void;
   /** The drop target under the pointer during a drag. */
@@ -86,7 +86,6 @@ export function BotsSummary(props: SummaryProps) {
   const { bots, threads, threadBots } = props;
   const names = useLauncherModelState()?.names ?? {};
   const botStates = useBotStates();
-  const navigate = useBbNavigate();
   const [stored, setStored] = useState(() => localStorage.getItem(SORT_KEY));
   const sort = feedSort(stored, props.builtInSort);
   const [shown, setShown] = useState(FEED_PAGE);
@@ -119,14 +118,16 @@ export function BotsSummary(props: SummaryProps) {
           const indicator = !urgent ? null : urgent.hasPendingInteraction ? "waiting-for-input" as const
             : urgent.indicator === "none" ? "runtime" as const : urgent.indicator;
           const dropping = props.over === `bot:${bot.id}`;
+          const active = bot.coordinatorThreadId !== undefined && bot.coordinatorThreadId === props.activeThreadId;
+          const openBot = () => { if (bot.coordinatorThreadId) props.onOpenThread(bot.coordinatorThreadId); };
           return (
-            <div key={bot.id} role="button" tabIndex={0} aria-label={`Show ${bot.name}'s threads`} data-drop={`bot:${bot.id}`}
-              onClick={() => props.onShowBot(bot.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onShowBot(bot.id); } }}
-              style={{ ...tile, ...(dropping ? { background: "var(--accent)", outline: "2px solid var(--ring, var(--primary))", outlineOffset: -2 } : {}) }}>
+            <div key={bot.id} role="button" tabIndex={0} aria-label={`Open ${bot.name}`} aria-current={active ? "page" : undefined} data-drop={`bot:${bot.id}`}
+              onClick={openBot} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBot(); } }}
+              style={{ ...tile, ...(active ? { background: "var(--accent)" } : {}), ...(dropping ? { background: "var(--accent)", outline: "2px solid var(--ring, var(--primary))", outlineOffset: -2 } : {}) }}>
               {/* One column so the status glyph centers under the +. */}
               <span style={{ position: "absolute", top: 6, right: 6, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
                 <button type="button" aria-label={`Message ${bot.name}`} title={`Message ${bot.name} (opens its coordinator)`}
-                  onClick={(e) => { e.stopPropagation(); if (bot.coordinatorThreadId) navigate.toThread(bot.coordinatorThreadId); }}
+                  onClick={(e) => { e.stopPropagation(); openBot(); }}
                   style={plus}><Icon name="Plus" className="size-3.5" aria-hidden /></button>
                 {indicator && (
                   <span aria-label={waiting > 0 ? `${bot.name} needs you` : `${bot.name} is working`} style={{ display: "inline-flex" }}>

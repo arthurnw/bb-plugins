@@ -78,12 +78,6 @@ export function BotThreadList({ activeThreadId, activeProjectId, onNavigate }: {
     setViewState(next);
     if (next === "all") reloadPreferences();
   };
-  const showBot = (botId: string) => {
-    const key = `bot:${botId}`;
-    if (collapsedGroups.has(key)) toggleGroup(key);
-    setView("threads");
-    requestAnimationFrame(() => document.querySelector(`section[data-drop="${key}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
-  };
 
   const byId = useMemo(() => new Map(sidebar.threads.map((thread) => [thread.id, thread])), [sidebar.threads]);
   const sections = sidebar.sections;
@@ -117,11 +111,12 @@ export function BotThreadList({ activeThreadId, activeProjectId, onNavigate }: {
     }
   });
 
-  const open = (thread: PluginSidebarThread) => {
+  const openThread = (threadId: string) => {
     if (dragState.suppressClick.current) { dragState.suppressClick.current = false; return; }
-    navigate.toThread(thread.id);
+    navigate.toThread(threadId);
     onNavigate?.();
   };
+  const open = (thread: PluginSidebarThread) => openThread(thread.id);
 
   // A coordinator thread renamed in bb renames its bot. Only a change of title
   // counts: renaming the bot retitles the thread a moment later, and the gap
@@ -189,7 +184,7 @@ export function BotThreadList({ activeThreadId, activeProjectId, onNavigate }: {
       <div style={{ display: "flex", flexDirection: "column", padding: "4px 4px 16px", userSelect: dragged ? "none" : undefined }}>
         {toggle}
         <BotsSummary bots={bots} threads={sidebar.threads.filter(visible)} threadBots={threadBots} activeThreadId={activeThreadId}
-          activeProjectId={activeProjectId} builtInSort={preferences.chronologicalSort} showRowMetadata={preferences.showRowMetadata} actionTarget={actionTarget} onOpen={open} onShowBot={showBot} startDrag={context.startDrag} over={dragState.over} />
+          activeProjectId={activeProjectId} builtInSort={preferences.chronologicalSort} showRowMetadata={preferences.showRowMetadata} actionTarget={actionTarget} onOpen={open} onOpenThread={openThread} startDrag={context.startDrag} over={dragState.over} />
         {ghost}
       </div>
     );
@@ -211,7 +206,7 @@ export function BotThreadList({ activeThreadId, activeProjectId, onNavigate }: {
           const title = <><BotAvatar bot={bot} size={16} state={botStates.get(bot.id)} track /><span style={{ ...groupTitle, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bot.name}</span></>;
           return (
             <ThreadGroup key={key} {...groupProps(key)} groupBot={bot.id} threads={placed.get(key) ?? []} onHeaderPointerDown={headerDrag} done={bot.doneThreads} depth={1} menuThread={sidebar.threads.find((thread) => thread.id === coordinator)} active={activeThreadId === coordinator} showMetadata={preferences.showRowMetadata}
-              title={title} onOpen={() => { if (!dragState.suppressClick.current) { navigate.toThread(coordinator); onNavigate?.(); } else dragState.suppressClick.current = false; }}
+              title={title} onOpen={() => openThread(coordinator)}
               empty="No workers yet." />
           );
         }
