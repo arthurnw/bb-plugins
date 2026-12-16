@@ -55,7 +55,7 @@ async function resolveThreadRoots(
 }
 
 interface CandidatePath {
-  rootPath: string;
+  rootPath?: string;
   fullPath: string;
 }
 
@@ -81,15 +81,13 @@ function buildCandidates(
   }
 
   if (path.isAbsolute(trimmed)) {
-    // Check workspace root
+    // Prefer rooted reads when inside the thread workspace, storage, or /tmp
     if (roots.workspaceRoot && isWithin(trimmed, roots.workspaceRoot)) {
       candidates.push({ rootPath: roots.workspaceRoot, fullPath: trimmed });
     }
-    // Check storage root
     if (roots.storageRoot && isWithin(trimmed, roots.storageRoot)) {
       candidates.push({ rootPath: roots.storageRoot, fullPath: trimmed });
     }
-    // Allow /tmp and macOS /private/tmp
     if (isWithin(trimmed, "/private/tmp")) {
       candidates.push({ rootPath: "/private/tmp", fullPath: trimmed });
     } else if (isWithin(trimmed, "/tmp")) {
@@ -100,6 +98,9 @@ function buildCandidates(
       });
       candidates.push({ rootPath: "/tmp", fullPath: trimmed });
     }
+    // Fall back to an unrooted host read so absolute paths in other worktrees/repos
+    // (or symlinks escaping workspaceRoot) still resolve on the thread's host.
+    candidates.push({ fullPath: trimmed });
     return candidates;
   }
 
@@ -139,7 +140,7 @@ export async function readThreadTextSnippet(
   const candidates = buildCandidates(filePath, roots);
   if (candidates.length === 0) {
     throw new Error(
-      `Path "${filePath}" is outside the thread workspace, thread storage, and /tmp`,
+      `Could not resolve path "${filePath}" in the thread workspace or thread storage`,
     );
   }
 
@@ -149,7 +150,7 @@ export async function readThreadTextSnippet(
       const res = await bb.sdk.files.read({
         hostId: roots.hostId,
         path: candidate.fullPath,
-        rootPath: candidate.rootPath,
+        ...(candidate.rootPath ? { rootPath: candidate.rootPath } : {}),
       });
       if (res.sizeBytes > MAX_SNIPPET_BYTES) {
         throw new Error(`File exceeds ${MAX_SNIPPET_BYTES} byte limit`);
@@ -198,7 +199,7 @@ export async function readThreadImage(
   const roots = await resolveThreadRoots(bb, threadId);
   const candidates = buildCandidates(filePath, roots);
   if (candidates.length === 0) {
-    throw new Error("Image path is outside allowed roots");
+    throw new Error(`Could not resolve image path "${filePath}"`);
   }
 
   let lastErr: unknown;
@@ -207,7 +208,7 @@ export async function readThreadImage(
       const res = await bb.sdk.files.read({
         hostId: roots.hostId,
         path: candidate.fullPath,
-        rootPath: candidate.rootPath,
+        ...(candidate.rootPath ? { rootPath: candidate.rootPath } : {}),
       });
       if (res.sizeBytes > MAX_IMAGE_BYTES) {
         throw new Error(`Image exceeds ${MAX_IMAGE_BYTES} byte limit`);
