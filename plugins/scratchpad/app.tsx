@@ -19,8 +19,10 @@ import type { SelectedLineRange } from "@pierre/diffs";
 import { File as PierreFile } from "@pierre/diffs/react";
 import {
   SCRATCHPAD_CHANNEL,
+  type ScratchpadDocument,
   type ScratchpadUpdateSignal,
 } from "@arthurnw/scratchpad-core/schema";
+import { formatAnnotationsForChat } from "@arthurnw/scratchpad-core/format";
 import { slugifyFilename } from "@arthurnw/scratchpad-core/export";
 import {
   ScratchpadAdapterProvider,
@@ -29,7 +31,7 @@ import {
 } from "@arthurnw/scratchpad-ui";
 import { ScratchpadMermaid } from "@arthurnw/scratchpad-ui/mermaid";
 import { PersonalNotesEditor } from "@arthurnw/scratchpad-ui/personal-notes";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { rpcContract } from "@/server";
 import "./app.css";
@@ -609,10 +611,161 @@ function ScratchpadTabIcon({ className }: { className?: string }) {
   );
 }
 
+function ScratchpadPendingEditsBanner() {
+  const composer = useComposer();
+  const rpc = useRpc<typeof rpcContract>();
+  const sdk = useSdk();
+  const connectionState = useRealtimeConnectionState();
+  const threadId =
+    composer.scope.kind === "thread" ? composer.scope.threadId : null;
+
+  const [doc, setDoc] = useState<ScratchpadDocument | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const fetchDoc = useCallback(async () => {
+    if (!threadId) {
+      setDoc(null);
+      return;
+    }
+    try {
+      const next = await rpc.call("get", { threadId });
+      setDoc(next);
+    } catch {
+      // ignore transient RPC errors in banner
+    }
+  }, [rpc, threadId]);
+
+  useEffect(() => {
+    void fetchDoc();
+  }, [fetchDoc]);
+
+  useRealtime(SCRATCHPAD_CHANNEL, (payload) => {
+    const signal = payload as Partial<ScratchpadUpdateSignal> | null;
+    if (!signal || !threadId || signal.threadId !== threadId) return;
+    void fetchDoc();
+  });
+
+  const prevConnectionRef = useRef(connectionState);
+  useEffect(() => {
+    const prev = prevConnectionRef.current;
+    prevConnectionRef.current = connectionState;
+    if (connectionState === "connected" && prev !== "connected") {
+      void fetchDoc();
+    }
+  }, [connectionState, fetchDoc]);
+
+  const pendingEdits = doc?.pendingEdits ?? [];
+  if (!threadId || !doc || pendingEdits.length === 0) return null;
+
+  const firstSummary = pendingEdits[0]?.summary ?? "";
+  const countLabel = `${pendingEdits.length} unsent Scratchpad edit${pendingEdits.length === 1 ? "" : "s"}`;
+
+  async function handleAttach() {
+    if (!threadId || !doc || busy) return;
+    setBusy(true);
+    try {
+      const payload = formatAnnotationsForChat(doc, true);
+      composer.insert(payload, { at: "end", block: true });
+      composer.focus();
+      const cleared = await rpc.call("clearPendingEdits", { threadId });
+      setDoc(cleared);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not attach Scratchpad edits" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSend() {
+    if (!threadId || !doc || busy) return;
+    setBusy(true);
+    try {
+      const payload = formatAnnotationsForChat(doc, true);
+      await sdk.threads.send({
+        threadId,
+        mode: "auto",
+        input: [{ type: "text", text: payload, mentions: [] }],
+      });
+      const cleared = await rpc.call("clearPendingEdits", { threadId });
+      setDoc(cleared);
+      toast.success("Sent Scratchpad edits");
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not send Scratchpad edits" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDismiss() {
+    if (!threadId || busy) return;
+    setBusy(true);
+    try {
+      const cleared = await rpc.call("clearPendingEdits", { threadId });
+      setDoc(cleared);
+    } catch (error) {
+      showErrorToast({ error, fallbackMessage: "Could not clear pending edits" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
+      <div className="flex min-w-0 items-center gap-1.5 text-foreground">
+        <ScratchpadTabIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 font-medium">{countLabel}</span>
+        {firstSummary ? (
+          <span className="truncate text-muted-foreground">
+            · {firstSummary}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleAttach()}
+          className="rounded px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+        >
+          Attach
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleSend()}
+          className="rounded bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+        >
+          Send
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleDismiss()}
+          title="Clear pending edits without sending"
+          aria-label="Clear pending edits"
+          className="rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+        >
+          ×
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default definePluginApp((app) => {
   app.experimental_icons.register({
     name: "scratchpad/notebook",
     component: ScratchpadTabIcon,
+  });
+  app.composer.customize({
+    id: "scratchpad-pending-edits",
+    scopes: ["thread"],
+    banners: [
+      {
+        id: "pending-edits",
+        component: ScratchpadPendingEditsBanner,
+      },
+    ],
   });
   app.slots.experimental_tab({
     context: { kind: "thread" },

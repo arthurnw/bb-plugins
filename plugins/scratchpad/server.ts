@@ -31,6 +31,7 @@ import {
   ToneSchema,
   buildPortableSnapshot,
   formatCompactOutline,
+  formatPendingUserUpdatesNotice,
   readNoteImageFile,
   renderExportHtml,
   saveNoteImageDataUrl,
@@ -781,6 +782,15 @@ export default function plugin(bb: BbPluginApi) {
       readThreadTextSnippet(bb, threadId, path, from, to),
   });
 
+  const withPendingNotice = (
+    text: string,
+    doc: ScratchpadDocument | null,
+  ): string => {
+    if (!doc) return text;
+    const notice = formatPendingUserUpdatesNotice(doc);
+    return notice ? `${text}\n\n${notice}` : text;
+  };
+
   bb.agents.registerTool({
     name: "scratchpad_set",
     description:
@@ -808,6 +818,7 @@ export default function plugin(bb: BbPluginApi) {
           isError: true,
         };
       }
+      const existingBeforeSet = store.get(ctx.threadId);
       const doc = store.setDoc(ctx.threadId, {
         title: args.title,
         subtitle: args.subtitle,
@@ -818,7 +829,10 @@ export default function plugin(bb: BbPluginApi) {
         clearAnnotations: args.clearAnnotations,
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
-      return `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.pages && doc.pages.length > 0 ? `, ${doc.pages.length} sub-tabs` : ""}${doc.layout ? ", custom HTML layout" : ""}).\n${formatCompactOutline(doc)}`;
+      return withPendingNotice(
+        `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.pages && doc.pages.length > 0 ? `, ${doc.pages.length} sub-tabs` : ""}${doc.layout ? ", custom HTML layout" : ""}).\n${formatCompactOutline(doc)}`,
+        existingBeforeSet,
+      );
     },
   });
 
@@ -859,7 +873,10 @@ export default function plugin(bb: BbPluginApi) {
         pageTitle: args.pageTitle,
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
-      return `Upserted ${args.block.type} block "${args.block.id}" in "${doc.title}" (rev ${doc.revision}).\n${formatCompactOutline(doc)}`;
+      return withPendingNotice(
+        `Upserted ${args.block.type} block "${args.block.id}" in "${doc.title}" (rev ${doc.revision}).\n${formatCompactOutline(doc)}`,
+        doc,
+      );
     },
   });
 
@@ -885,7 +902,10 @@ export default function plugin(bb: BbPluginApi) {
       const doc = store.removeBlock(ctx.threadId, args.blockId);
       if (!doc) return "Scratchpad is empty.";
       publishUpdate(ctx.threadId, doc.revision, "agent", false);
-      return `Removed block "${args.blockId}" (rev ${doc.revision}, ${doc.blocks.length} remaining).\n${formatCompactOutline(doc)}`;
+      return withPendingNotice(
+        `Removed block "${args.blockId}" (rev ${doc.revision}, ${doc.blocks.length} remaining).\n${formatCompactOutline(doc)}`,
+        doc,
+      );
     },
   });
 
@@ -909,11 +929,12 @@ export default function plugin(bb: BbPluginApi) {
           isError: true,
         };
       }
-      const doc = store.markAgentRead(ctx.threadId);
-      if (!doc) return "This thread has no scratchpad yet.";
-      const summary = summarizeDocumentForAgent(doc);
+      const docBeforeClear = store.get(ctx.threadId);
+      if (!docBeforeClear) return "This thread has no scratchpad yet.";
+      const summary = summarizeDocumentForAgent(docBeforeClear);
+      store.markAgentRead(ctx.threadId);
       if (args.includeRawJson) {
-        return `${summary}\n\n\`\`\`json\n${JSON.stringify(doc, null, 2)}\n\`\`\``;
+        return `${summary}\n\n\`\`\`json\n${JSON.stringify(docBeforeClear, null, 2)}\n\`\`\``;
       }
       return summary;
     },
@@ -955,7 +976,10 @@ export default function plugin(bb: BbPluginApi) {
               author: "agent",
             });
         publishUpdate(ctx.threadId, doc.revision, "agent", false);
-        return `Replied to ${args.annotationId}${args.resolve ? " and resolved it" : ""} (rev ${doc.revision}).`;
+        return withPendingNotice(
+          `Replied to ${args.annotationId}${args.resolve ? " and resolved it" : ""} (rev ${doc.revision}).`,
+          doc,
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Annotation not found";
         return {
@@ -1015,9 +1039,11 @@ export default function plugin(bb: BbPluginApi) {
       }
 
       const doneCount = args.annotationIds.length - missing.length;
-      return missing.length > 0
-        ? `Updated ${doneCount} annotation(s); not found: ${missing.join(", ")}.`
-        : `Updated ${doneCount} annotation(s).`;
+      const baseText =
+        missing.length > 0
+          ? `Updated ${doneCount} annotation(s); not found: ${missing.join(", ")}.`
+          : `Updated ${doneCount} annotation(s).`;
+      return withPendingNotice(baseText, doc ?? store.get(ctx.threadId));
     },
   });
 
@@ -1051,7 +1077,10 @@ export default function plugin(bb: BbPluginApi) {
       });
       publishUpdate(ctx.threadId, doc.revision, "agent", false);
       const added = doc.annotations[doc.annotations.length - 1];
-      return `Added comment ${added.id} on ${args.blockId}.`;
+      return withPendingNotice(
+        `Added comment ${added.id} on ${args.blockId}.`,
+        doc,
+      );
     },
   });
 
@@ -1080,8 +1109,11 @@ export default function plugin(bb: BbPluginApi) {
         };
       }
       const tasks = store.listTasks(ctx.threadId, args);
-      if (tasks.length === 0) return "No matching tasks.";
-      return tasks
+      const currentDoc = store.get(ctx.threadId);
+      if (tasks.length === 0) {
+        return withPendingNotice("No matching tasks.", currentDoc);
+      }
+      const text = tasks
         .map((t) => {
           const meta = [
             t.priority ? `p:${t.priority}` : null,
@@ -1093,6 +1125,7 @@ export default function plugin(bb: BbPluginApi) {
           return `- [${t.status}] (${t.id}) ${t.title}${meta ? ` [${meta}]` : ""}${t.detail ? ` — ${t.detail}` : ""}`;
         })
         .join("\n");
+      return withPendingNotice(text, currentDoc);
     },
   });
 
@@ -1127,7 +1160,10 @@ export default function plugin(bb: BbPluginApi) {
       }
       const { doc, task } = store.addTask(ctx.threadId, args, true);
       publishUpdate(ctx.threadId, doc.revision, "agent", false);
-      return `Added task (${task.id}) [${task.status}] "${task.title}".`;
+      return withPendingNotice(
+        `Added task (${task.id}) [${task.status}] "${task.title}".`,
+        doc,
+      );
     },
   });
 
@@ -1161,7 +1197,10 @@ export default function plugin(bb: BbPluginApi) {
         true,
       );
       publishUpdate(ctx.threadId, doc.revision, "agent", false);
-      return `Updated checklist item "${args.blockId}/${args.itemId}" to [${args.status}] (rev ${doc.revision}).`;
+      return withPendingNotice(
+        `Updated checklist item "${args.blockId}/${args.itemId}" to [${args.status}] (rev ${doc.revision}).`,
+        doc,
+      );
     },
   });
 
@@ -1196,7 +1235,10 @@ export default function plugin(bb: BbPluginApi) {
       }
       const doc = store.updateTask(ctx.threadId, args.taskId, args, true);
       publishUpdate(ctx.threadId, doc.revision, "agent", false);
-      return `Updated task (${args.taskId}) (rev ${doc.revision}).`;
+      return withPendingNotice(
+        `Updated task (${args.taskId}) (rev ${doc.revision}).`,
+        doc,
+      );
     },
   });
 
@@ -1221,7 +1263,7 @@ export default function plugin(bb: BbPluginApi) {
       }
       const doc = store.removeTask(ctx.threadId, args.taskId, true);
       publishUpdate(ctx.threadId, doc.revision, "agent", false);
-      return `Removed task (${args.taskId}).`;
+      return withPendingNotice(`Removed task (${args.taskId}).`, doc);
     },
   });
 
