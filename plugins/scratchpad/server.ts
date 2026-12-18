@@ -30,6 +30,7 @@ import {
   TaskPrioritySchema,
   ToneSchema,
   buildPortableSnapshot,
+  formatAnnotationsForChat,
   formatCompactOutline,
   formatPendingUserUpdatesNotice,
   readNoteImageFile,
@@ -409,7 +410,72 @@ export default function plugin(bb: BbPluginApi) {
     return path.join(filesDir, "note-images", clean);
   }
 
+  const pendingAutoFlushTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const flushingThreads = new Set<string>();
+
+  function cancelAutoFlushTimer(threadId: string) {
+    const timer = pendingAutoFlushTimers.get(threadId);
+    if (timer) {
+      clearTimeout(timer);
+      pendingAutoFlushTimers.delete(threadId);
+    }
+  }
+
+  async function flushPendingEditsForTurn(threadId: string) {
+    if (flushingThreads.has(threadId)) return;
+    const doc = store.get(threadId);
+    if (!doc || (doc.pendingEdits ?? []).length === 0) return;
+
+    flushingThreads.add(threadId);
+    try {
+      const payload = formatAnnotationsForChat(doc, true);
+      await bb.sdk.threads.send({
+        threadId,
+        mode: "steer-if-active",
+        input: [{ type: "text", text: payload, mentions: [] }],
+      });
+      const cleared = store.clearPendingEdits(threadId);
+      if (cleared) {
+        publishUpdate(threadId, cleared.revision, "user", false);
+      }
+    } catch (error) {
+      bb.log.warn(
+        `Failed to auto-flush pending Scratchpad edits for ${threadId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      flushingThreads.delete(threadId);
+    }
+  }
+
+  bb.experimental_hooks.on("message.dispatch", (ctx) => {
+    if (
+      ctx.initiator === "user" &&
+      ctx.originPluginId !== bb.pluginId
+    ) {
+      const threadId = ctx.thread.id;
+      const doc = store.get(threadId);
+      if (doc && (doc.pendingEdits ?? []).length > 0 && !flushingThreads.has(threadId)) {
+        cancelAutoFlushTimer(threadId);
+        const delayMs = ctx.attempt === "join-turn" ? 50 : 500;
+        const timer = setTimeout(() => {
+          pendingAutoFlushTimers.delete(threadId);
+          void flushPendingEditsForTurn(threadId);
+        }, delayMs);
+        pendingAutoFlushTimers.set(threadId, timer);
+      }
+    }
+    return { action: "proceed" };
+  });
+
+  bb.events.on("thread.active", ({ thread }) => {
+    if (pendingAutoFlushTimers.has(thread.id)) {
+      cancelAutoFlushTimer(thread.id);
+      void flushPendingEditsForTurn(thread.id);
+    }
+  });
+
   bb.events.on("thread.deleted", ({ thread }) => {
+    cancelAutoFlushTimer(thread.id);
     store.delete(thread.id);
     store.deletePersonalNotes(thread.id);
     try {
@@ -420,6 +486,13 @@ export default function plugin(bb: BbPluginApi) {
     } catch {
       // ignore cleanup failures
     }
+  });
+
+  bb.onDispose(() => {
+    for (const timer of pendingAutoFlushTimers.values()) {
+      clearTimeout(timer);
+    }
+    pendingAutoFlushTimers.clear();
   });
 
   bb.agents.contributeInstructions(({ threadId }) => {
@@ -818,7 +891,6 @@ export default function plugin(bb: BbPluginApi) {
           isError: true,
         };
       }
-      const existingBeforeSet = store.get(ctx.threadId);
       const doc = store.setDoc(ctx.threadId, {
         title: args.title,
         subtitle: args.subtitle,
@@ -831,7 +903,7 @@ export default function plugin(bb: BbPluginApi) {
       publishUpdate(ctx.threadId, doc.revision, "agent", args.open);
       return withPendingNotice(
         `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)${doc.pages && doc.pages.length > 0 ? `, ${doc.pages.length} sub-tabs` : ""}${doc.layout ? ", custom HTML layout" : ""}).\n${formatCompactOutline(doc)}`,
-        existingBeforeSet,
+        doc,
       );
     },
   });
@@ -1392,7 +1464,10 @@ export default function plugin(bb: BbPluginApi) {
             publishUpdate(threadId, doc.revision, "agent", payload.open);
             return {
               exitCode: 0,
-              stdout: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)).\n`,
+              stdout: `${withPendingNotice(
+                `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)).`,
+                doc,
+              )}\n`,
             };
           },
         }),
